@@ -39,6 +39,9 @@ ORIGINS = {*LOCAL, BASE}
 HOSTS = sorted({"localhost", "127.0.0.1", urllib.parse.urlparse(BASE).hostname})
 PASSWORD_HASH = os.environ.get("QUILLWORK_PASSWORD_HASH", "")  # empty = no login (local use only)
 TOTP_SECRET = os.environ.get("QUILLWORK_TOTP_SECRET", "").replace(" ", "").upper()
+GOOGLE_ID, GOOGLE_SECRET = os.environ.get("GOOGLE_CLIENT_ID", ""), os.environ.get("GOOGLE_CLIENT_SECRET", "")
+ALLOWED_EMAILS = {e.strip().lower() for e in os.environ.get("QUILLWORK_ALLOWED_EMAILS", "").split(",") if e.strip()}
+GOOGLE_REDIRECT = BASE + "/auth/google/callback"
 
 esc = html.escape
 
@@ -634,7 +637,8 @@ def new_from_idea(idea):
 
 # ---------- login ----------
 SESSION_COOKIE, SESSION_DAYS = "qw_session", 30
-OPEN_PATHS = {"/signin", "/health"}
+OPEN_PATHS = {"/signin", "/health", "/auth/google", "/auth/google/callback"}
+OAUTH_COOKIE = "qw_oauth"
 MAX_FAILS, LOCK_SECONDS = 5, 900
 FAILS = {}  # client ip -> recent failed sign-in times
 _SESSION_KEY = None
@@ -674,19 +678,71 @@ def session_key():
         if not f.exists():
             f.touch(mode=0o600)
             f.write_bytes(secrets.token_bytes(32))
-        _SESSION_KEY = hmac.new(f.read_bytes(), PASSWORD_HASH.encode(), "sha256").digest()
+        # the password hash and the allowed emails are mixed in: changing either signs out every session
+        _SESSION_KEY = hmac.new(f.read_bytes(), (PASSWORD_HASH + "|" + ",".join(sorted(ALLOWED_EMAILS))).encode(), "sha256").digest()
     return _SESSION_KEY
 
 
+def auth_on():
+    return bool(PASSWORD_HASH or GOOGLE_ID)
+
+
+def sign(value):
+    return value + "." + hmac.new(session_key(), value.encode(), "sha256").hexdigest()
+
+
+def unsign(signed):
+    """The value if the signature is ours, else None."""
+    value, _, sig = (signed or "").rpartition(".")
+    return value if value and hmac.compare_digest(sig, hmac.new(session_key(), value.encode(), "sha256").hexdigest()) else None
+
+
 def make_session(now=None):
-    exp = str(int((time.time() if now is None else now) + SESSION_DAYS * 86400))
-    return exp + "." + hmac.new(session_key(), exp.encode(), "sha256").hexdigest()
+    return sign(str(int((time.time() if now is None else now) + SESSION_DAYS * 86400)))
 
 
 def valid_session(value, now=None):
-    exp, _, sig = (value or "").partition(".")
-    return (exp.isdigit() and int(exp) > (time.time() if now is None else now)
-            and hmac.compare_digest(sig, hmac.new(session_key(), exp.encode(), "sha256").hexdigest()))
+    exp = unsign(value) or ""
+    return exp.isdigit() and int(exp) > (time.time() if now is None else now)
+
+
+def b64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def google_auth_url(state, verifier, nonce):
+    return "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
+        "client_id": GOOGLE_ID, "redirect_uri": GOOGLE_REDIRECT, "response_type": "code", "scope": "openid email",
+        "state": state, "nonce": nonce, "prompt": "select_account",
+        "code_challenge": b64url(hashlib.sha256(verifier.encode()).digest()), "code_challenge_method": "S256"})
+
+
+def google_token(code, verifier):
+    data = urllib.parse.urlencode({"code": code, "client_id": GOOGLE_ID, "client_secret": GOOGLE_SECRET, "redirect_uri": GOOGLE_REDIRECT,
+                                   "grant_type": "authorization_code", "code_verifier": verifier}).encode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request("https://oauth2.googleapis.com/token", data), timeout=15, context=TLS) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"Google {e.code}: {e.read().decode(errors='replace')[:200]}") from None
+
+
+def google_email(id_token, nonce, now=None):
+    """The allowed, verified email in a Google ID token, or raise. The signature isn't checked: the token came straight
+    from Google's token endpoint over TLS, which OpenID Connect Core 3.1.3.7 accepts in its place."""
+    try:
+        payload = id_token.split(".")[1]
+        c = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except (IndexError, ValueError):
+        raise ValueError("unreadable ID token") from None
+    if c.get("iss") not in ("https://accounts.google.com", "accounts.google.com") or c.get("aud") != GOOGLE_ID:
+        raise ValueError("token is not for this app")
+    if c.get("exp", 0) <= (time.time() if now is None else now) or not hmac.compare_digest(str(c.get("nonce", "")), nonce):
+        raise ValueError("token expired or replayed")
+    email = str(c.get("email", "")).lower()
+    if c.get("email_verified") is not True or email not in ALLOWED_EMAILS:
+        raise ValueError(f"{email or 'this account'} is not allowed")
+    return email
 
 
 def safe_next(path):
@@ -719,6 +775,7 @@ a{color:inherit}
 .top nav{margin-left:auto;display:flex;gap:4px}
 .top nav a{padding:6px 12px;border-radius:8px;text-decoration:none;color:var(--muted);border:1px solid transparent}
 .top nav a.on{background:var(--card);color:var(--fg);border-color:var(--line)}
+a.google{display:block;text-align:center;font-weight:600;text-decoration:none;margin-top:12px;padding:10px 14px;border-radius:10px;background:var(--ink);color:var(--ink-fg)}
 .top nav .out button{padding:6px 12px;font-weight:400;color:var(--muted);border-color:transparent}
 .flash{padding:10px 14px;border-radius:10px;border:1px solid var(--line);border-left:4px solid var(--ok);background:var(--card);margin:0 0 16px}
 .flash.bad{border-left-color:var(--bad)}
@@ -844,7 +901,7 @@ def layout(title, body, msg="", page="posts"):
     nav = "" if page == "signin" else "".join(
         f"<a href='{h}'{' class=on aria-current=page' if k == page else ''}>{n}</a>"
         for k, h, n in (("posts", "/", "Posts"), ("calendar", "/calendar", "Calendar"), ("settings", "/settings", "Settings")))
-    if PASSWORD_HASH and nav:
+    if auth_on() and nav:
         nav += "<form method=post action=/signout class=out><button>Sign out</button></form>"
     return (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
             f"<title>{title}</title><link rel=icon href=\"{FAVICON}\"><style>{CSS}</style></head><body><div class=wrap>"
@@ -961,15 +1018,19 @@ def form_to_settings(base, f):
 
 
 def page_signin(msg="", next_path="/"):
+    google = (f"<a class=google href=\"/auth/google?next={esc(urllib.parse.quote(safe_next(next_path)))}\">Sign in with Google</a>"
+              + ("<p class=hint style='text-align:center;margin:14px 0 0'>or use your password</p>" if PASSWORD_HASH else "")
+              if GOOGLE_ID else "")
     code = ("<label class=f for=code>Code <small>from your authenticator app</small></label>"
             "<input type=text id=code name=code inputmode=numeric autocomplete=one-time-code pattern='[0-9 ]*' required>"
             if TOTP_SECRET else "")
-    body = ("<form class=panel method=post action=/signin style='max-width:380px;margin:40px auto'><h1>Sign in</h1>"
-            f"<input type=hidden name=next value=\"{esc(safe_next(next_path))}\">"
-            "<label class=f for=password>Password</label>"
-            "<input type=password id=password name=password autocomplete=current-password required autofocus "
-            "style='width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--field);color:inherit'>"
-            f"{code}<div class=actions><button class=primary>Sign in</button></div></form>")
+    password = ("<form method=post action=/signin>"
+                f"<input type=hidden name=next value=\"{esc(safe_next(next_path))}\">"
+                "<label class=f for=password>Password</label>"
+                "<input type=password id=password name=password autocomplete=current-password required "
+                "style='width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--field);color:inherit'>"
+                f"{code}<div class=actions><button class=primary>Sign in</button></div></form>" if PASSWORD_HASH else "")
+    body = f"<section class=panel style='max-width:380px;margin:40px auto'><h1>Sign in</h1>{google}{password}</section>"
     return layout("Sign in · Quillwork", body, msg, page="signin")
 
 
@@ -1029,8 +1090,10 @@ def init():
 
 @asynccontextmanager
 async def lifespan(_):
-    if BASE not in LOCAL and not PASSWORD_HASH:  # fail closed: never serve a public URL without a login
-        raise SystemExit("PUBLIC_URL is set but QUILLWORK_PASSWORD_HASH is not. Run: python app.py hash-password")
+    if GOOGLE_ID and not (GOOGLE_SECRET and ALLOWED_EMAILS):  # fail closed: without the list any Google account gets in
+        raise SystemExit("GOOGLE_CLIENT_ID is set: also set GOOGLE_CLIENT_SECRET and QUILLWORK_ALLOWED_EMAILS")
+    if BASE not in LOCAL and not auth_on():  # fail closed: never serve a public URL without a login
+        raise SystemExit("PUBLIC_URL is set but no sign-in is: set QUILLWORK_PASSWORD_HASH (python app.py hash-password) or Google sign-in")
     init()
     threading.Thread(target=loop, daemon=True).start()
     if TG_TOKEN:
@@ -1045,7 +1108,7 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)
 
 @app.middleware("http")
 async def require_login(request: Request, call_next):
-    if PASSWORD_HASH and request.url.path not in OPEN_PATHS and not valid_session(request.cookies.get(SESSION_COOKIE)):
+    if auth_on() and request.url.path not in OPEN_PATHS and not valid_session(request.cookies.get(SESSION_COOKIE)):
         if request.method == "GET":
             here = request.url.path + (f"?{request.url.query}" if request.url.query else "")
             return RedirectResponse("/signin?next=" + urllib.parse.quote(here), status_code=303)
@@ -1071,7 +1134,7 @@ def home(msg: str = ""):
 
 @app.get("/signin", response_class=HTMLResponse)
 def signin_page(next: str = "/", msg: str = ""):
-    if not PASSWORD_HASH:
+    if not auth_on():
         return go("/")
     return page_signin(msg, next)
 
@@ -1085,9 +1148,41 @@ def signin(request: Request, password: str = Form(""), code: str = Form(""), nex
         FAILS[ip].append(now)
         return HTMLResponse(page_signin("Wrong password or code", next), 401)
     FAILS.pop(ip, None)
-    r = RedirectResponse(safe_next(next), status_code=303)
+    return signed_in(next)
+
+
+def signed_in(to):
+    r = RedirectResponse(safe_next(to), status_code=303)
     r.set_cookie(SESSION_COOKIE, make_session(), max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax",
                  secure=BASE.startswith("https://"))
+    return r
+
+
+@app.get("/auth/google")
+def google_start(next: str = "/"):
+    if not GOOGLE_ID:
+        return go("/signin")
+    state, verifier, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(48), secrets.token_urlsafe(24)
+    r = RedirectResponse(google_auth_url(state, verifier, nonce), status_code=303)
+    # Lax so it comes back on Google's redirect; 10 minutes to finish signing in
+    r.set_cookie(OAUTH_COOKIE, sign(".".join((state, verifier, nonce, str(int(time.time()) + 600), b64url(safe_next(next).encode())))),
+                 max_age=600, httponly=True, samesite="lax", secure=BASE.startswith("https://"), path="/auth/google")
+    return r
+
+
+@app.get("/auth/google/callback", response_class=HTMLResponse)
+def google_callback(request: Request, state: str = "", code: str = "", error: str = ""):
+    try:
+        parts = (unsign(request.cookies.get(OAUTH_COOKIE)) or "").split(".")
+        if len(parts) != 5 or int(parts[3]) < time.time() or not hmac.compare_digest(parts[0], state):
+            raise ValueError("sign-in expired or was started elsewhere: try again")
+        if error or not code:
+            raise ValueError(error or "no code from Google")
+        google_email(google_token(code, parts[1]).get("id_token", ""), parts[2])
+        r = signed_in(base64.urlsafe_b64decode(parts[4] + "=" * (-len(parts[4]) % 4)).decode())
+    except Exception as e:
+        r = HTMLResponse(page_signin(f"Google sign-in failed: {e}"), 401)
+    r.delete_cookie(OAUTH_COOKIE, path="/auth/google")
     return r
 
 

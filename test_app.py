@@ -204,3 +204,59 @@ st, hd = request("POST", "/signout", cookie=cookie)
 assert st == 303 and 'qw_session=""' in hd["set-cookie"] or "max-age=0" in hd["set-cookie"].lower(), hd
 app.PASSWORD_HASH, app.TOTP_SECRET = "", ""
 print("ok login")
+
+# Google sign-in: auth URL, ID token checks, and the callback flow (Google's token endpoint faked)
+import json as _json, hashlib as _hashlib, urllib.parse as _up
+from app import google_email, b64url
+app.GOOGLE_ID, app.GOOGLE_SECRET, app.ALLOWED_EMAILS, app.PASSWORD_HASH, app._SESSION_KEY = "cid.apps.googleusercontent.com", "sec", {"me@example.com"}, "", None
+assert app.auth_on()
+q = dict(_up.parse_qsl(_up.urlparse(app.google_auth_url("st", "verifier123", "nn")).query))
+assert q["client_id"] == app.GOOGLE_ID and q["redirect_uri"] == "http://localhost:8787/auth/google/callback" and q["scope"] == "openid email"
+assert q["code_challenge"] == b64url(_hashlib.sha256(b"verifier123").digest()) and q["code_challenge_method"] == "S256" and q["state"] == "st"
+
+def id_token(**claims):
+    c = {"iss": "https://accounts.google.com", "aud": app.GOOGLE_ID, "exp": 2_000_000_000, "nonce": "nn", "email": "Me@Example.com", "email_verified": True}
+    c.update(claims)
+    return "h." + b64url(_json.dumps(c).encode()) + ".sig"
+assert google_email(id_token(), "nn", now=1000) == "me@example.com"
+for bad, why in ((id_token(aud="other"), "not for this app"), (id_token(iss="https://evil"), "not for this app"),
+                 (id_token(exp=10), "expired"), (id_token(), "replayed"), (id_token(email_verified=False), "not allowed"),
+                 (id_token(email="you@example.com"), "not allowed"), ("garbage", "unreadable")):
+    try:
+        google_email(bad, "nn" if why != "replayed" else "other-nonce", now=1000)
+        raise AssertionError(f"accepted: {why}")
+    except ValueError as e:
+        assert why in str(e), (why, e)
+
+def req(path, cookie=""):
+    out = {}
+    async def send(m):
+        if m["type"] == "http.response.start":
+            out["status"], out["headers"] = m["status"], [(k.decode(), v.decode()) for k, v in m["headers"]]
+    async def receive():
+        return {"type": "http.request", "body": b""}
+    p, _, qs = path.partition("?")
+    hdrs = [(b"host", b"localhost:8787")] + ([(b"cookie", cookie.encode())] if cookie else [])
+    asyncio.run(app.app({"type": "http", "method": "GET", "path": p, "query_string": qs.encode(), "scheme": "http",
+                         "server": ("127.0.0.1", 8787), "client": ("127.0.0.1", 5000), "headers": hdrs}, receive, send))
+    return out["status"], out["headers"]
+
+st, hd = req("/auth/google?next=/calendar")
+loc = dict(hd)["location"]; oauth = [v for k, v in hd if k == "set-cookie" and v.startswith("qw_oauth=")][0].split(";")[0]
+assert st == 303 and loc.startswith("https://accounts.google.com/o/oauth2/v2/auth?") and "path=/auth/google" in [v for k, v in hd if k == "set-cookie"][0].lower()
+state = dict(_up.parse_qsl(_up.urlparse(loc).query))["state"]
+parts = app.unsign(oauth.split("=", 1)[1]).split(".")
+seen_code = {}
+app.google_token = lambda code, verifier: seen_code.update(code=code, verifier=verifier) or {"id_token": id_token(nonce=parts[2])}
+st, hd = req(f"/auth/google/callback?state={state}&code=abc", oauth)
+assert st == 303 and dict(hd)["location"] == "/calendar" and any(v.startswith("qw_session=") for k, v in hd if k == "set-cookie"), (st, hd)
+assert seen_code == {"code": "abc", "verifier": parts[1]}  # PKCE verifier from our cookie, not the URL
+assert req(f"/auth/google/callback?state=tampered&code=abc", oauth)[0] == 401  # state must match
+assert req(f"/auth/google/callback?state={state}&code=abc")[0] == 401  # no cookie: started elsewhere
+assert req(f"/auth/google/callback?state={state}&code=abc", "qw_oauth=forged.value")[0] == 401
+app.google_token = lambda code, verifier: {"id_token": id_token(nonce=parts[2], email="stranger@example.com")}
+assert req(f"/auth/google/callback?state={state}&code=abc", oauth)[0] == 401  # verified but not on the list
+assert req(f"/auth/google/callback?state={state}&error=access_denied", oauth)[0] == 401
+assert req("/")[0] == 303 and "Sign in with Google" in app.page_signin() and "type=password" not in app.page_signin()  # Google only: no password box
+app.GOOGLE_ID, app.ALLOWED_EMAILS = "", set()
+print("ok google sign-in")

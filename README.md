@@ -46,6 +46,11 @@ Quillwork has its own sign-in. With no password set it is open, which is fine on
 2. Optional 2FA: `python app.py new-totp`, add the key to your authenticator app, then put `QUILLWORK_TOTP_SECRET=...` in `.env`. Sign-in then asks for the 6-digit code.
 3. Restart. Sessions last 30 days; **Sign out** is in the top bar. Changing the password signs out every session. Five wrong tries from one address lock it out for 15 minutes.
 
+**Sign in with Google** (instead of, or as well as, the password):
+1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials): create a project, set up the OAuth consent screen (External; add yourself as a test user), then **Create credentials → OAuth client ID → Web application**.
+2. Under **Authorized redirect URIs** add `http://localhost:8787/auth/google/callback`, plus `<PUBLIC_URL>/auth/google/callback` if you use one.
+3. Put `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `QUILLWORK_ALLOWED_EMAILS` (comma-separated) in `.env` and restart. Only those verified Google accounts get in; your Google account's own 2FA applies. Without the email list Quillwork refuses to start. Remove `QUILLWORK_PASSWORD_HASH` to make Google the only way in.
+
 To serve it at a real URL, put it behind an HTTPS proxy (for example Caddy: `reverse_proxy quillwork:8787` plus `header X-Frame-Options DENY`), set `PUBLIC_URL=https://quill.example.com` in `.env`, and add `https://quill.example.com/callback` to your LinkedIn app's redirect URLs. With `PUBLIC_URL` set and no password, Quillwork refuses to start.
 
 ## How it works
