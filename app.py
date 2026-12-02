@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Quillwork: Gemini drafts posts on your schedule, you approve them at http://localhost:8787, it publishes."""
-import html, json, os, re, secrets, shutil, sqlite3, ssl, subprocess, threading, time
+import base64, hashlib, hmac, html, json, os, re, secrets, shutil, sqlite3, ssl, struct, subprocess, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timedelta
 from html.parser import HTMLParser
@@ -37,6 +37,8 @@ BASE = os.environ.get("PUBLIC_URL", "").rstrip("/") or LOCAL[0]  # set PUBLIC_UR
 REDIRECT = BASE + "/callback"
 ORIGINS = {*LOCAL, BASE}
 HOSTS = sorted({"localhost", "127.0.0.1", urllib.parse.urlparse(BASE).hostname})
+PASSWORD_HASH = os.environ.get("QUILLWORK_PASSWORD_HASH", "")  # empty = no login (local use only)
+TOTP_SECRET = os.environ.get("QUILLWORK_TOTP_SECRET", "").replace(" ", "").upper()
 
 esc = html.escape
 
@@ -630,6 +632,77 @@ def new_from_idea(idea):
         return f"Draft written for {pretty(free[0])}"
 
 
+# ---------- login ----------
+SESSION_COOKIE, SESSION_DAYS = "qw_session", 30
+OPEN_PATHS = {"/signin", "/health"}
+MAX_FAILS, LOCK_SECONDS = 5, 900
+FAILS = {}  # client ip -> recent failed sign-in times
+_SESSION_KEY = None
+
+
+def hash_password(pw, salt=None):
+    salt = salt or secrets.token_bytes(16)  # ':' separators, not '$', so the value survives .env interpolation
+    return f"scrypt:{salt.hex()}:{hashlib.scrypt(pw.encode(), salt=salt, n=2**14, r=8, p=1).hex()}"
+
+
+def check_password(pw, stored):
+    try:
+        _, salt, _ = stored.split(":")
+        return hmac.compare_digest(hash_password(pw, bytes.fromhex(salt)), stored)
+    except ValueError:
+        return False
+
+
+def totp(secret, t=None):
+    """RFC 6238 six-digit code (30 s steps, SHA-1), what authenticator apps show."""
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    h = hmac.new(key, struct.pack(">Q", int((time.time() if t is None else t) // 30)), "sha1").digest()
+    o = h[-1] & 15
+    return f"{(struct.unpack('>I', h[o:o + 4])[0] & 0x7fffffff) % 1_000_000:06d}"
+
+
+def check_totp(secret, code, now=None):
+    now = time.time() if now is None else now
+    return any(hmac.compare_digest(totp(secret, now + d * 30), code.strip()) for d in (-1, 0, 1))  # allow clock drift
+
+
+def session_key():
+    """Random per-install key mixed with the password hash: changing the password signs out every session."""
+    global _SESSION_KEY
+    if not _SESSION_KEY:
+        f = DATA / "session.key"
+        if not f.exists():
+            f.touch(mode=0o600)
+            f.write_bytes(secrets.token_bytes(32))
+        _SESSION_KEY = hmac.new(f.read_bytes(), PASSWORD_HASH.encode(), "sha256").digest()
+    return _SESSION_KEY
+
+
+def make_session(now=None):
+    exp = str(int((time.time() if now is None else now) + SESSION_DAYS * 86400))
+    return exp + "." + hmac.new(session_key(), exp.encode(), "sha256").hexdigest()
+
+
+def valid_session(value, now=None):
+    exp, _, sig = (value or "").partition(".")
+    return (exp.isdigit() and int(exp) > (time.time() if now is None else now)
+            and hmac.compare_digest(sig, hmac.new(session_key(), exp.encode(), "sha256").hexdigest()))
+
+
+def safe_next(path):
+    return path if path.startswith("/") and not path.startswith("//") and "\\" not in path else "/"  # no open redirect
+
+
+def locked_out(ip, now):
+    FAILS[ip] = [t for t in FAILS.get(ip, []) if now - t < LOCK_SECONDS]
+    return len(FAILS[ip]) >= MAX_FAILS
+
+
+def client_ip(request):
+    # Caddy replaces any client-sent X-Forwarded-For, so its last entry is the real address.
+    return request.headers.get("x-forwarded-for", "").split(",")[-1].strip() or (request.client.host if request.client else "")
+
+
 # ---------- pages ----------
 CSS = """
 :root{--bg:#f6f5f1;--fg:#1b2133;--muted:#626a7e;--card:#fff;--line:#e4e2da;--field:#fbfaf7;--ink:#1d2a4a;--ink-fg:#fff;
@@ -646,6 +719,7 @@ a{color:inherit}
 .top nav{margin-left:auto;display:flex;gap:4px}
 .top nav a{padding:6px 12px;border-radius:8px;text-decoration:none;color:var(--muted);border:1px solid transparent}
 .top nav a.on{background:var(--card);color:var(--fg);border-color:var(--line)}
+.top nav .out button{padding:6px 12px;font-weight:400;color:var(--muted);border-color:transparent}
 .flash{padding:10px 14px;border-radius:10px;border:1px solid var(--line);border-left:4px solid var(--ok);background:var(--card);margin:0 0 16px}
 .flash.bad{border-left-color:var(--bad)}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;margin-bottom:12px}
@@ -723,7 +797,7 @@ LOGO = ('<svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height=
         '<path d="M138 392L338 170" stroke="#1d2a4a" stroke-width="9" stroke-linecap="round"/>'
         '<path d="M138 418Q250 440 380 410" fill="none" stroke="#f4b740" stroke-width="16" stroke-linecap="round"/></svg>')
 FAVICON = "data:image/svg+xml," + urllib.parse.quote(LOGO.replace(' aria-hidden="true"', ' xmlns="http://www.w3.org/2000/svg"'))
-BAD_MSG = re.compile(r"fail|error|must|not found|invalid|no free|passed|empty|set linkedin|unknown", re.I)
+BAD_MSG = re.compile(r"fail|error|must|not found|invalid|no free|passed|empty|set linkedin|unknown|wrong", re.I)
 PROFILE_TEXT = ("about", "voice", "audience", "formatting", "hashtags", "avoid")
 
 
@@ -767,8 +841,11 @@ def pretty(slot):
 
 def layout(title, body, msg="", page="posts"):
     flash = f"<div class='flash{' bad' if BAD_MSG.search(msg) else ''}' role=status>{esc(msg)}</div>" if msg else ""
-    nav = "".join(f"<a href='{h}'{' class=on aria-current=page' if k == page else ''}>{n}</a>"
-                  for k, h, n in (("posts", "/", "Posts"), ("calendar", "/calendar", "Calendar"), ("settings", "/settings", "Settings")))
+    nav = "" if page == "signin" else "".join(
+        f"<a href='{h}'{' class=on aria-current=page' if k == page else ''}>{n}</a>"
+        for k, h, n in (("posts", "/", "Posts"), ("calendar", "/calendar", "Calendar"), ("settings", "/settings", "Settings")))
+    if PASSWORD_HASH and nav:
+        nav += "<form method=post action=/signout class=out><button>Sign out</button></form>"
     return (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
             f"<title>{title}</title><link rel=icon href=\"{FAVICON}\"><style>{CSS}</style></head><body><div class=wrap>"
             f"<header class=top>{LOGO}<b>Quillwork</b><nav>{nav}</nav></header>{flash}{body}</div><script>{JS}</script></body></html>")
@@ -883,6 +960,19 @@ def form_to_settings(base, f):
                          "draft_hours_ahead": hours}}
 
 
+def page_signin(msg="", next_path="/"):
+    code = ("<label class=f for=code>Code <small>from your authenticator app</small></label>"
+            "<input type=text id=code name=code inputmode=numeric autocomplete=one-time-code pattern='[0-9 ]*' required>"
+            if TOTP_SECRET else "")
+    body = ("<form class=panel method=post action=/signin style='max-width:380px;margin:40px auto'><h1>Sign in</h1>"
+            f"<input type=hidden name=next value=\"{esc(safe_next(next_path))}\">"
+            "<label class=f for=password>Password</label>"
+            "<input type=password id=password name=password autocomplete=current-password required autofocus "
+            "style='width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--field);color:inherit'>"
+            f"{code}<div class=actions><button class=primary>Sign in</button></div></form>")
+    return layout("Sign in · Quillwork", body, msg, page="signin")
+
+
 def page_settings(msg, s=None):
     s = s if s is not None else json.loads(SETTINGS.read_text())
     p, sch = s.get("profile", {}), s.get("schedule", {})
@@ -939,6 +1029,8 @@ def init():
 
 @asynccontextmanager
 async def lifespan(_):
+    if BASE not in LOCAL and not PASSWORD_HASH:  # fail closed: never serve a public URL without a login
+        raise SystemExit("PUBLIC_URL is set but QUILLWORK_PASSWORD_HASH is not. Run: python app.py hash-password")
     init()
     threading.Thread(target=loop, daemon=True).start()
     if TG_TOKEN:
@@ -949,6 +1041,16 @@ async def lifespan(_):
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 # Refuse other Host names so a DNS-rebinding page can't read drafts and settings.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)
+
+
+@app.middleware("http")
+async def require_login(request: Request, call_next):
+    if PASSWORD_HASH and request.url.path not in OPEN_PATHS and not valid_session(request.cookies.get(SESSION_COOKIE)):
+        if request.method == "GET":
+            here = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+            return RedirectResponse("/signin?next=" + urllib.parse.quote(here), status_code=303)
+        return HTMLResponse("Sign in first", 401)
+    return await call_next(request)
 
 
 def same_origin(request: Request):
@@ -965,6 +1067,35 @@ def go(to, msg=""):
 @app.get("/", response_class=HTMLResponse)
 def home(msg: str = ""):
     return page_home(msg)
+
+
+@app.get("/signin", response_class=HTMLResponse)
+def signin_page(next: str = "/", msg: str = ""):
+    if not PASSWORD_HASH:
+        return go("/")
+    return page_signin(msg, next)
+
+
+@app.post("/signin", response_class=HTMLResponse, dependencies=[Depends(same_origin)])
+def signin(request: Request, password: str = Form(""), code: str = Form(""), next: str = Form("/")):
+    ip, now = client_ip(request), time.time()
+    if locked_out(ip, now):
+        return HTMLResponse(page_signin("Too many failed attempts: try again in 15 minutes", next), 429)
+    if not (PASSWORD_HASH and check_password(password, PASSWORD_HASH) and (not TOTP_SECRET or check_totp(TOTP_SECRET, code))):
+        FAILS[ip].append(now)
+        return HTMLResponse(page_signin("Wrong password or code", next), 401)
+    FAILS.pop(ip, None)
+    r = RedirectResponse(safe_next(next), status_code=303)
+    r.set_cookie(SESSION_COOKIE, make_session(), max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax",
+                 secure=BASE.startswith("https://"))
+    return r
+
+
+@app.post("/signout", dependencies=[Depends(same_origin)])
+def signout():
+    r = go("/signin", "Signed out")
+    r.delete_cookie(SESSION_COOKIE)
+    return r
 
 
 @app.get("/settings", response_class=HTMLResponse)
@@ -1071,7 +1202,25 @@ async def save_settings(request: Request):
     return go("/settings", "Settings saved")
 
 
+def cli(cmd):
+    if cmd == "hash-password":
+        import getpass
+        pw = getpass.getpass("New password (12+ characters): ")
+        if len(pw) < 12 or pw != getpass.getpass("Again: "):
+            sys.exit("Passwords must match and be at least 12 characters")
+        print(f"Add to .env:\nQUILLWORK_PASSWORD_HASH={hash_password(pw)}")
+    elif cmd == "new-totp":
+        secret = base64.b32encode(secrets.token_bytes(20)).decode()
+        print(f"Add to .env:\nQUILLWORK_TOTP_SECRET={secret}\n\nIn your authenticator app, add an account by key: {secret}\n"
+              f"or open: otpauth://totp/Quillwork?secret={secret}&issuer=Quillwork")
+    else:
+        sys.exit("Commands: hash-password, new-totp")
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        cli(sys.argv[1])
+        sys.exit()
     import uvicorn
 
     print(f"Quillwork running at {BASE}", flush=True)

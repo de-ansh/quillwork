@@ -1,4 +1,5 @@
 """Self-check: .venv/bin/python test_app.py"""
+import base64
 from datetime import datetime
 
 from app import check_settings, to_little_text, upcoming_slots
@@ -147,3 +148,59 @@ assert "['127.0.0.1', 'localhost', 'quill.example.com']" in pub and "'https://qu
 local = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, env={**os.environ, "PUBLIC_URL": ""}).stdout
 assert "['127.0.0.1', 'localhost']" in local and local.strip().endswith("http://localhost:8787/callback"), local
 print("ok public url")
+
+# login: scrypt passwords, RFC 6238 codes, signed sessions, safe redirects, lockout, and the real request flow
+from app import hash_password, check_password, totp, check_totp, safe_next
+h = hash_password("correct horse battery")
+assert h.startswith("scrypt:") and "$" not in h and check_password("correct horse battery", h)
+assert not check_password("wrong", h) and not check_password("x", "garbage") and not check_password("x", "")
+rfc = base64.b32encode(b"12345678901234567890").decode()  # RFC 6238 SHA-1 test key
+assert totp(rfc, 59) == "287082" and totp(rfc, 1111111109) == "081804"
+assert check_totp(rfc, "287082", now=59 + 30) and not check_totp(rfc, "287082", now=59 + 120)
+assert safe_next("/calendar?x=1") == "/calendar?x=1" and safe_next("//evil.com") == "/" and safe_next("https://evil.com") == "/" and safe_next("/\\evil.com") == "/"
+
+app.DATA, app._SESSION_KEY, app.PASSWORD_HASH, app.TOTP_SECRET = tmp, None, h, ""
+s1 = app.make_session(now=1000)
+assert app.valid_session(s1, now=2000) and not app.valid_session(s1, now=1000 + 31 * 86400)
+assert not app.valid_session(s1[:-1] + ("0" if s1[-1] != "0" else "1"), now=2000) and not app.valid_session("", now=2000)
+assert (tmp / "session.key").stat().st_mode & 0o077 == 0  # key file readable by owner only
+
+def request(method, path, body=b"", cookie=None, origin="http://localhost:8787", xff=None):
+    out = {"headers": {}}
+    async def send(m):
+        if m["type"] == "http.response.start":
+            out["status"] = m["status"]
+            out["headers"] = {k.decode(): v.decode() for k, v in m["headers"]}
+    async def receive():
+        return {"type": "http.request", "body": body, "more_body": False}
+    headers = [(b"host", b"localhost:8787"), (b"origin", origin.encode()), (b"content-type", b"application/x-www-form-urlencoded")]
+    headers += [(b"cookie", f"qw_session={cookie}".encode())] if cookie else []
+    headers += [(b"x-forwarded-for", xff.encode())] if xff else []
+    p, _, q = path.partition("?")
+    asyncio.run(app.app({"type": "http", "method": method, "path": p, "query_string": q.encode(), "scheme": "http",
+                         "server": ("127.0.0.1", 8787), "client": ("127.0.0.1", 5000), "headers": headers}, receive, send))
+    return out["status"], out["headers"]
+
+st, hd = request("GET", "/calendar?w=1")
+assert st == 303 and hd["location"] == "/signin?next=/calendar%3Fw%3D1", (st, hd)
+assert request("GET", "/health")[0] == 200 and request("GET", "/signin")[0] == 200
+assert request("POST", "/idea", b"idea=x")[0] == 401  # no session, no writes
+assert request("GET", "/image/1")[0] == 303
+assert request("POST", "/signin", b"password=correct+horse+battery", origin="https://evil.example")[0] == 403  # CSRF still on
+assert request("POST", "/signin", b"password=nope", xff="9.9.9.9")[0] == 401
+st, hd = request("POST", "/signin", b"password=correct+horse+battery&next=/settings", xff="9.9.9.9")
+assert st == 303 and hd["location"] == "/settings" and "httponly" in hd["set-cookie"].lower() and "samesite=lax" in hd["set-cookie"].lower()
+cookie = hd["set-cookie"].split(";")[0].split("=", 1)[1]
+assert app.FAILS.get("9.9.9.9") is None  # success clears earlier failures
+assert request("GET", "/", cookie=cookie)[0] == 200 and request("GET", "/", cookie="1.forged")[0] == 303
+for _ in range(5):
+    assert request("POST", "/signin", b"password=nope", xff="7.7.7.7")[0] == 401
+assert request("POST", "/signin", b"password=correct+horse+battery", xff="7.7.7.7")[0] == 429  # locked even with the right password
+assert request("POST", "/signin", b"password=correct+horse+battery", xff="8.8.8.8")[0] == 303  # other addresses unaffected
+app.TOTP_SECRET = rfc
+assert request("POST", "/signin", b"password=correct+horse+battery", xff="6.6.6.6")[0] == 401  # code required once 2FA is on
+assert request("POST", "/signin", f"password=correct+horse+battery&code={totp(rfc)}".encode(), xff="6.6.6.6")[0] == 303
+st, hd = request("POST", "/signout", cookie=cookie)
+assert st == 303 and 'qw_session=""' in hd["set-cookie"] or "max-age=0" in hd["set-cookie"].lower(), hd
+app.PASSWORD_HASH, app.TOTP_SECRET = "", ""
+print("ok login")
