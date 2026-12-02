@@ -1,4 +1,7 @@
 # Local Postgres for development and tests: `docker compose up -d` in backend/.
+# Its own project name: by default Compose names a project after its folder ("backend"), the same
+# as other apps' backend/ folders, and two "backend" projects replace each other's postgres service.
+name: quillwork-dev
 services:
   postgres:
     image: postgres:16-alpine
@@ -19,3 +22,4 @@ services:
       retries: 20
 volumes:
   pgdata:
+    name: backend_pgdata  # the volume made before the project had its own name; keeps the dev data
