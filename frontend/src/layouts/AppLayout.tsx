@@ -7,7 +7,7 @@ import { api } from "@/lib/api"
 import { missingSetup, useMe, useProfile } from "@/lib/queries"
 import { cn } from "@/lib/utils"
 
-const NAV = [{ to: "/", label: "Posts" }, { to: "/settings", label: "Settings" }]
+const NAV = [{ to: "/", label: "Posts" }, { to: "/ideas", label: "Ideas" }, { to: "/calendar", label: "Calendar" }, { to: "/settings", label: "Settings" }]
 
 /** Signed-in pages: sends signed-out visitors to sign-in and unfinished accounts to onboarding. */
 export default function AppLayout() {
@@ -22,18 +22,19 @@ export default function AppLayout() {
     const signOut = async () => { await api.post("/auth/signout"); qc.clear(); window.location.assign("/signin") }
     return (
         <div className="mx-auto max-w-4xl px-4 pb-16">
-            <header className="flex items-center gap-3 py-4">
-                <Logo />
-                <b className="hidden text-lg tracking-tight sm:block">Quillwork</b>
-                <nav className="ml-auto flex items-center gap-1" aria-label="Main">
+            <header className="flex flex-wrap items-center gap-x-3 gap-y-2 py-4">
+                <Logo className="h-8 w-8 shrink-0" />
+                <b className="text-lg tracking-tight">Quillwork</b>
+                {/* phones: logo and Sign out on top, the links on their own row; wider screens: one row */}
+                <nav className="order-last -mx-1 flex w-full gap-1 overflow-x-auto sm:order-none sm:ml-auto sm:w-auto" aria-label="Main">
                     {NAV.map((n) => (
                         <NavLink key={n.to} to={n.to} end
-                            className={({ isActive }) => cn("rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground", isActive && "bg-card text-foreground border")}>
+                            className={({ isActive }) => cn("shrink-0 rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground", isActive && "bg-card text-foreground border")}>
                             {n.label}
                         </NavLink>
                     ))}
-                    <Button variant="ghost" size="sm" onClick={signOut}>Sign out</Button>
                 </nav>
+                <Button variant="ghost" size="sm" className="ml-auto shrink-0 sm:ml-0" onClick={signOut}>Sign out</Button>
             </header>
             <Outlet />
         </div>

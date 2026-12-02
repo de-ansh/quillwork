@@ -47,3 +47,32 @@ export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const
 /** Where sign-in starts: a full-page visit, since LinkedIn and Google take over the window. */
 export const signInUrl = (provider: "linkedin" | "google", next = "/") =>
     `/api/v1/auth/${provider}/start?next=${encodeURIComponent(next)}`
+
+export type PostStatus = "draft" | "approved" | "published" | "failed" | "skipped" | "missed"
+export type Post = {
+    id: number
+    slot: string | null
+    status: PostStatus
+    idea: string | null
+    topic: string | null
+    text: string | null
+    x_text: string | null
+    has_image: boolean
+    image_url: string | null
+    error: string | null
+    linkedin_url: string | null
+    published_at: string | null
+}
+export type PostAction = "approve" | "save" | "skip" | "regenerate" | "post_now" | "x" | "save_x" | "image" | "image_remove"
+export type Idea = { id: number; text: string; created_at: string }
+export type CalendarEntry = { time: string; status: PostStatus | "open"; post_id: number | null; label: string }
+export type Calendar = { timezone: string; today: string; days: { date: string; entries: CalendarEntry[] }[] }
+
+/** Same rule as the server: Approve and Post now refuse while a [placeholder] is left. */
+export const PLACEHOLDER = /\[[^\]\n]{1,40}\]/
+
+/** A slot in the user's own time zone, like "Tue 1 Dec, 10:30". */
+export function formatSlot(iso: string | null, timeZone: string): string {
+    if (!iso) return "Unscheduled"
+    return new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso))
+}

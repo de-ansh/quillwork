@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AxiosError } from "axios"
-import { api, type Me, type Profile } from "@/lib/api"
+import { api, type Idea, type Me, type Post, type PostAction, type Profile } from "@/lib/api"
 
 export function useMe() {
     return useQuery({
@@ -46,4 +46,25 @@ export function missingSetup(me: Me, p: Profile | undefined) {
         profile: !p || p.topics.length === 0 || !p.about.trim(),
         schedule: !p || p.days.length === 0 || p.times.length === 0,
     }
+}
+
+export function usePosts(view: "todo" | "history") {
+    return useQuery({ queryKey: ["posts", view], queryFn: async () => (await api.get<Post[]>("/posts", { params: { view } })).data })
+}
+
+/** One action on a post. Refreshes both lists and the calendar, since an action can move a post between them. */
+export function usePostAction(id: number) {
+    const qc = useQueryClient()
+    return useMutation({
+        mutationFn: async ({ action, ...body }: { action: PostAction; text?: string; feedback?: string; x_text?: string }) =>
+            (await api.post<{ message: string; post: Post }>(`/posts/${id}/${action}`, body)).data,
+        onSettled: () => {
+            qc.invalidateQueries({ queryKey: ["posts"] })
+            qc.invalidateQueries({ queryKey: ["calendar"] })
+        },
+    })
+}
+
+export function useIdeas() {
+    return useQuery({ queryKey: ["ideas"], queryFn: async () => (await api.get<Idea[]>("/ideas")).data })
 }

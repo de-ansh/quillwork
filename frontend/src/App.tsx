@@ -1,5 +1,7 @@
 import { Route, Routes } from "react-router-dom"
 import AppLayout from "@/layouts/AppLayout"
+import Calendar from "@/pages/Calendar"
+import Ideas from "@/pages/Ideas"
 import Posts from "@/pages/Posts"
 import Settings from "@/pages/Settings"
 import SignIn from "@/pages/SignIn"
@@ -20,6 +22,8 @@ export default function App() {
             <Route path="/welcome" element={<RequireSignIn><Welcome /></RequireSignIn>} />
             <Route element={<AppLayout />}>
                 <Route path="/" element={<Posts />} />
+                <Route path="/ideas" element={<Ideas />} />
+                <Route path="/calendar" element={<Calendar />} />
                 <Route path="/settings" element={<Settings />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
