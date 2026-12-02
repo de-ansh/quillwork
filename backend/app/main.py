@@ -3,7 +3,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, FastAPI
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api.v1 import account, auth
+from app.api.v1 import account, auth, errors, ideas, posts, profile
 from app.core.config import get_settings
 
 app = FastAPI(title="Quillwork", docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
@@ -13,7 +13,11 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted({"localhost", "12
 api = APIRouter(prefix="/api/v1")
 api.include_router(auth.router)
 api.include_router(account.router)
+api.include_router(profile.router)
+api.include_router(posts.router)
+api.include_router(ideas.router)
 app.include_router(api)
+errors.install(app)
 
 
 @app.get("/api/health")

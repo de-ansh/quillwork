@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     secret_key: str  # signs session and OAuth cookies: `python -c "import secrets; print(secrets.token_urlsafe(32))"`
     encryption_key: str  # Fernet key for LinkedIn tokens and Gemini keys: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
     session_days: int = 30
+    data_dir: str = "data"  # generated images live in <data_dir>/images/<user id>/
 
     linkedin_client_id: str = ""
     linkedin_client_secret: str = ""
