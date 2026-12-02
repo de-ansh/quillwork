@@ -25,6 +25,12 @@ export type Me = {
     linkedin_name: string | null
     linkedin_expires_at: string | null
     google_connected: boolean
+    slack_connected: boolean
+    slack_user_id: string | null
+    slack_token_hint: string | null
+    slack_secret_hint: string | null
+    slack_actions_url: string | null
+    slack_events_url: string | null
 }
 
 export type Profile = {

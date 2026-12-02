@@ -1,8 +1,18 @@
 """Posting slots. Profiles hold days and times in the user's local time; slots are stored as UTC instants."""
 from datetime import UTC, datetime, time, timedelta
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def format_slot(slot: datetime, tz: str) -> str:
+    """Format a UTC slot instant in the user's local time zone, e.g. 'Tue 1 Dec, 10:30'."""
+    try:
+        zone = ZoneInfo(tz)
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = ZoneInfo("UTC")
+    local = slot.astimezone(zone)
+    return f"{local:%a} {local.day} {local:%b}, {local:%H:%M}"
 
 
 def check_schedule(days: list, times: list, draft_hours_ahead: int) -> str | None:

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -9,7 +9,10 @@ from app.core.database import Base
 class Post(Base):
     __tablename__ = "posts"
     # One post per slot per user: the scheduler can never draft or publish a slot twice.
-    __table_args__ = (UniqueConstraint("user_id", "slot", name="uq_posts_user_slot"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "slot", name="uq_posts_user_slot"),
+        Index("ix_posts_user_slack", "user_id", "slack_channel", "slack_ts"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -23,6 +26,8 @@ class Post(Base):
     image: Mapped[str | None] = mapped_column(String(200))
     error: Mapped[str | None] = mapped_column(Text)
     linkedin_id: Mapped[str | None] = mapped_column(String(200))
+    slack_channel: Mapped[str | None] = mapped_column(String(64))
+    slack_ts: Mapped[str | None] = mapped_column(String(32))
     reminded: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

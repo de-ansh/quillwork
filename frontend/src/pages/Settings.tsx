@@ -7,6 +7,7 @@ import GeminiKeyForm from "@/components/setup/GeminiKeyForm"
 import LinkedInConnect from "@/components/setup/LinkedInConnect"
 import ProfileForm from "@/components/setup/ProfileForm"
 import ScheduleForm from "@/components/setup/ScheduleForm"
+import SlackForm from "@/components/setup/SlackForm"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { api, errorMessage, signInUrl } from "@/lib/api"
@@ -72,6 +73,7 @@ export default function Settings() {
             <PageHeader title="Settings" description="What Quillwork knows about you, when it posts, and your account." />
             <Panel id="linkedin" title="LinkedIn"><div className="p-4 pt-2"><LinkedInConnect me={me} next="/settings" /></div></Panel>
             <Panel id="gemini" title="Gemini API key"><div className="p-4 pt-2"><GeminiKeyForm me={me} /></div></Panel>
+            <Panel id="slack" title="Slack"><div className="p-4 pt-2"><SlackForm me={me} /></div></Panel>
             <Panel id="profile" title="Your profile" description="What the AI knows about you. The more specific, the better the drafts.">
                 <div className="p-4 pt-2">{profile ? <ProfileForm profile={profile} /> : <PanelSkeleton rows={4} />}</div>
             </Panel>

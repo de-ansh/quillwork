@@ -12,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.database import SessionLocal, engine
 from app.models import Idea, Post, Profile, User
-from app.services import ai, posts
-from app.services.schedule import check_schedule, upcoming_slots
+from app.services import ai, posts, slack
+from app.services.schedule import check_schedule, format_slot, upcoming_slots
 
 logger = logging.getLogger(__name__)
 
@@ -27,19 +27,8 @@ class TickResult:
     published: int = 0
     failed: int = 0
     missed: int = 0
+    reminded: int = 0
     skipped_lock: bool = False
-
-
-def _zone(tz: str) -> ZoneInfo:
-    try:
-        return ZoneInfo(tz)
-    except (ZoneInfoNotFoundError, ValueError):
-        return ZoneInfo("UTC")
-
-
-def _pretty_slot(slot: datetime, tz: str) -> str:
-    local = slot.astimezone(_zone(tz))
-    return f"{local:%a} {local.day} {local:%b}, {local:%H:%M}"
 
 
 @asynccontextmanager
@@ -90,8 +79,9 @@ async def _draft_for_user(session_factory: async_sessionmaker[AsyncSession], use
                 if slot in taken:
                     continue
                 try:
-                    await posts.insert_draft(db, user, slot)
+                    post = await posts.insert_draft(db, user, slot)
                     drafted += 1
+                    await slack.send_draft(db, user, post)
                 except IntegrityError:
                     await db.rollback()
                     user = await db.get(User, user_id)
@@ -142,11 +132,13 @@ async def _publish_one(session_factory: async_sessionmaker[AsyncSession], post_i
             if user is None:
                 return None
             if post.slot >= now - GRACE:
-                await posts.publish(db, user, post)
+                msg = await posts.publish(db, user, post)
+                await slack.send_text(user, msg)
                 return post.status
             post.status = "failed"
-            post.error = f"Quillwork was not running at {_pretty_slot(post.slot, user.timezone)}. Post now or Skip."
+            post.error = f"Quillwork was not running at {format_slot(post.slot, user.timezone)}. Post now or Skip."
             await db.commit()
+            await slack.send_text(user, post.error)
             return "failed"
         except Exception:
             await db.rollback()
@@ -187,6 +179,42 @@ async def _mark_missed(session_factory: async_sessionmaker[AsyncSession], now: d
         return int(res.rowcount or 0)
 
 
+async def _remind_due(session_factory: async_sessionmaker[AsyncSession], now: datetime) -> int:
+    async with session_factory() as db:
+        rows = (
+            await db.execute(
+                select(Post.id)
+                .join(User, User.id == Post.user_id)
+                .where(
+                    Post.status == "published",
+                    Post.reminded.is_(False),
+                    Post.published_at.is_not(None),
+                    Post.published_at.between(now - timedelta(hours=3), now - timedelta(hours=1)),
+                    User.slack_bot_token_enc.is_not(None),
+                    User.slack_user_id.is_not(None),
+                )
+            )
+        ).scalars().all()
+    reminded = 0
+    for post_id in rows:
+        async with session_factory() as db:
+            post = (
+                await db.execute(
+                    select(Post)
+                    .where(Post.id == post_id, Post.status == "published", Post.reminded.is_(False))
+                    .with_for_update(skip_locked=True)
+                )
+            ).scalar_one_or_none()
+            if post is None:
+                continue
+            user = await db.get(User, post.user_id)
+            if user and await slack.send_text(user, "Your post has been live for an hour: reply to comments now"):
+                post.reminded = True
+                await db.commit()
+                reminded += 1
+    return reminded
+
+
 async def tick(
     now: datetime | None = None,
     session_factory: async_sessionmaker[AsyncSession] = SessionLocal,
@@ -201,9 +229,17 @@ async def tick(
         drafted = await _draft_upcoming(session_factory, now)
         published, failed = await _publish_due(session_factory, now)
         missed = await _mark_missed(session_factory, now)
-    if drafted or published or failed or missed:
-        logger.info("Scheduler tick: drafted=%s published=%s failed=%s missed=%s", drafted, published, failed, missed)
-    return TickResult(drafted=drafted, published=published, failed=failed, missed=missed)
+        reminded = await _remind_due(session_factory, now)
+    if drafted or published or failed or missed or reminded:
+        logger.info(
+            "Scheduler tick: drafted=%s published=%s failed=%s missed=%s reminded=%s",
+            drafted,
+            published,
+            failed,
+            missed,
+            reminded,
+        )
+    return TickResult(drafted=drafted, published=published, failed=failed, missed=missed, reminded=reminded)
 
 
 async def run_forever(interval_seconds: int = 60) -> None:

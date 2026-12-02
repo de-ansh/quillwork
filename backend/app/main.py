@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, FastAPI
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api.v1 import account, auth, errors, ideas, posts, profile
+from app.api.v1 import account, auth, errors, ideas, posts, profile, slack
 from app.core.config import get_settings
 from app.services import scheduler
 
@@ -35,6 +35,7 @@ api.include_router(account.router)
 api.include_router(profile.router)
 api.include_router(posts.router)
 api.include_router(ideas.router)
+api.include_router(slack.router)
 app.include_router(api)
 errors.install(app)
 
