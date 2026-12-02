@@ -7,7 +7,7 @@ from html.parser import HTMLParser
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pathlib import Path
 
@@ -351,42 +351,90 @@ def publish(c, p):
 
 
 def notify(msg, draft=None):
-    """Mac notification plus a Telegram message; `draft` is a draft_msg() to send to Telegram instead of msg."""
+    """Mac notification plus a Slack DM; `draft` is a draft_msg() to send to Slack instead of msg."""
     try:
         subprocess.run(["osascript", "-e", f"display notification {json.dumps(msg)} with title \"Quillwork\""], check=False, timeout=5)
     except Exception:
         pass
-    if TG_TOKEN and TG_CHAT:
+    if SLACK_TOKEN and SLACK_USER:
         try:
-            tg("sendMessage", {"chat_id": TG_CHAT, **(draft or {"text": msg})})
+            slack("chat.postMessage", {"channel": SLACK_USER, **(draft or {"text": msg})})
         except Exception as e:
-            print("telegram send failed:", e, flush=True)
+            print("slack send failed:", e, flush=True)
 
 
-# ---------- Telegram ----------
-TG_TOKEN, TG_CHAT = os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_CHAT_ID", "")
-DRAFT_REF = re.compile(r"Draft #(\d+)")
+# ---------- Slack ----------
+SLACK_TOKEN, SLACK_SECRET = os.environ.get("SLACK_BOT_TOKEN", ""), os.environ.get("SLACK_SIGNING_SECRET", "")
+SLACK_USER = os.environ.get("SLACK_USER_ID", "")  # the only Slack user whose button presses count; drafts go to their DM
 
 
-def tg(method, data, timeout=15):
-    req = urllib.request.Request(f"https://api.telegram.org/bot{TG_TOKEN}/{method}", json.dumps(data).encode(),
-                                 {"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout, context=TLS) as r:
-            return json.loads(r.read())["result"]
-    except urllib.error.HTTPError as e:  # never echo the URL: it holds the bot token
-        raise RuntimeError(f"Telegram {e.code}: {e.read().decode(errors='replace')[:200]}") from None
+def slack(method, data):
+    req = urllib.request.Request(f"https://slack.com/api/{method}", json.dumps(data).encode(),
+                                 {"Content-Type": "application/json; charset=utf-8", "Authorization": f"Bearer {SLACK_TOKEN}"})
+    with urllib.request.urlopen(req, timeout=15, context=TLS) as r:
+        out = json.loads(r.read())
+    if not out.get("ok"):
+        raise RuntimeError(f"Slack {method}: {out.get('error')}")
+    return out
 
 
 def draft_msg(pid, slot, text):
-    """A sendMessage body for one draft, with Approve / Regenerate / Skip buttons."""
-    body = f"Draft #{pid} for {pretty(slot) if slot else 'no slot'}\n\n{text}\n\nReply to this message with feedback to rewrite it."
-    return {"text": body[:4096], "reply_markup": {"inline_keyboard": [[
-        {"text": label, "callback_data": f"{do}:{pid}"}
-        for label, do in (("Approve", "approve"), ("Regenerate", "regenerate"), ("Skip", "skip"))]]}}
+    """A chat.postMessage body for one draft, with Approve / Regenerate / Rewrite with feedback / Skip buttons."""
+    head = f"Draft #{pid} for {pretty(slot) if slot else 'no slot'}"
+    btn = lambda label, do, style=None: {"type": "button", "text": {"type": "plain_text", "text": label}, "action_id": do,
+                                         "value": str(pid), **({"style": style} if style else {})}
+    return {"text": head, "blocks": [
+        {"type": "header", "text": {"type": "plain_text", "text": head}},
+        {"type": "section", "text": {"type": "plain_text", "text": (text or "(empty)")[:3000], "emoji": False}},
+        {"type": "actions", "elements": [btn("Approve", "approve", "primary"), btn("Regenerate", "regenerate"),
+                                         btn("Rewrite with feedback", "feedback"), btn("Skip", "skip", "danger")]}]}
 
 
-def tg_act(do, pid, feedback=""):
+def feedback_view(meta):
+    return {"type": "modal", "callback_id": "feedback", "private_metadata": meta,
+            "title": {"type": "plain_text", "text": "Rewrite draft"}, "submit": {"type": "plain_text", "text": "Rewrite"},
+            "close": {"type": "plain_text", "text": "Cancel"},
+            "blocks": [{"type": "input", "block_id": "fb", "label": {"type": "plain_text", "text": "What should change?"},
+                        "element": {"type": "plain_text_input", "action_id": "text", "multiline": True,
+                                    "placeholder": {"type": "plain_text", "text": "shorter, more personal, add a story"}}}]}
+
+
+def slack_signed(headers, body, now=None):
+    """Slack's v0 request signature, at most 5 minutes old (stops forged and replayed button presses)."""
+    ts = headers.get("x-slack-request-timestamp", "")
+    if not SLACK_SECRET or not ts.isdigit() or abs((time.time() if now is None else now) - int(ts)) > 300:
+        return False
+    want = "v0=" + hmac.new(SLACK_SECRET.encode(), f"v0:{ts}:".encode() + body, "sha256").hexdigest()
+    return hmac.compare_digest(want, headers.get("x-slack-signature", ""))
+
+
+def slack_handle(p):
+    """Decide what one interactivity payload asks for: (Slack calls to make now, draft job or None).
+    A job is (action, post id, feedback, channel, thread ts)."""
+    if (p.get("user") or {}).get("id") != SLACK_USER:
+        return [], None  # only the owner may act, even inside a shared workspace
+    if p.get("type") == "block_actions":
+        a = (p.get("actions") or [{}])[0]
+        do, pid = a.get("action_id"), str(a.get("value", ""))
+        where = p.get("container") or {}
+        if not pid.isdigit():
+            return [], None
+        if do == "feedback":
+            meta = f"{pid}|{where.get('channel_id', '')}|{where.get('message_ts', '')}"
+            return [("views.open", {"trigger_id": p.get("trigger_id"), "view": feedback_view(meta)})], None
+        if do in ("approve", "regenerate", "skip"):
+            return [], (do, int(pid), "", where.get("channel_id"), where.get("message_ts"))
+    if p.get("type") == "view_submission" and (p.get("view") or {}).get("callback_id") == "feedback":
+        v = p["view"]
+        pid, channel, ts = (v.get("private_metadata", "") + "||").split("|")[:3]
+        fb = (((v.get("state") or {}).get("values") or {}).get("fb") or {}).get("text", {}).get("value") or ""
+        if pid.isdigit() and fb.strip():
+            return [], ("regenerate", int(pid), fb.strip(), channel or None, ts or None)
+    return [], None
+
+
+def slack_act(do, pid, feedback=""):
+    """Run one draft action like the web page does; returns chat.postMessage bodies to send back."""
     with db() as c:
         p = c.execute("SELECT text FROM posts WHERE id=?", (pid,)).fetchone()
     msg = act({"id": pid, "do": do, "text": p["text"] if p and do == "approve" else "", "feedback": feedback})
@@ -398,44 +446,22 @@ def tg_act(do, pid, feedback=""):
     return out
 
 
-def tg_handle(u, chat):
-    """Act on one Telegram update from the owner's chat; returns sendMessage bodies to send back."""
-    q = u.get("callback_query")
-    m = (q or {}).get("message") or u.get("message") or {}
-    cid = str((m.get("chat") or {}).get("id", ""))
-    if not cid:
-        return []
-    if not chat:
-        return [{"chat_id": cid, "text": f"Your chat id is {cid}. Put TELEGRAM_CHAT_ID={cid} in .env and restart Quillwork."}]
-    if cid != chat:
-        return []  # anyone can find the bot: ignore every other chat
-    if q:
-        do, _, pid = (q.get("data") or "").partition(":")
-        out = tg_act(do, int(pid)) if do in ("approve", "regenerate", "skip") and pid.isdigit() else [{"text": "Unknown button"}]
-    elif (ref := DRAFT_REF.match((m.get("reply_to_message") or {}).get("text", ""))) and (m.get("text") or "").strip():
-        out = tg_act("regenerate", int(ref[1]), m["text"].strip())
-    else:
-        out = [{"text": "Use a draft's buttons, or reply to a draft with feedback to rewrite it."}]
-    return [{"chat_id": cid, **x} for x in out]
-
-
-def tg_loop():
-    offset = 0
-    while True:
-        try:
-            for u in tg("getUpdates", {"offset": offset, "timeout": 50, "allowed_updates": ["message", "callback_query"]}, 65):
-                offset = u["update_id"] + 1
-                if q := u.get("callback_query"):
-                    tg("answerCallbackQuery", {"callback_query_id": q["id"]})
-                try:
-                    replies = tg_handle(u, TG_CHAT)
-                except Exception as e:
-                    replies = [{"chat_id": TG_CHAT, "text": f"Error: {e}"}] if TG_CHAT else []
-                for r in replies:
-                    tg("sendMessage", r)
-        except Exception as e:
-            print("telegram error:", e, flush=True)
-            time.sleep(10)
+def slack_run(calls, job):
+    """Runs after Slack got its 3-second ack: opens modals, acts on drafts, replies in the draft's thread."""
+    try:
+        for method, data in calls:
+            slack(method, data)
+        if job:
+            do, pid, feedback, channel, ts = job
+            try:
+                msgs = slack_act(do, pid, feedback)
+            except Exception as e:
+                msgs = [{"text": f"Error: {e}"}]
+            slack("chat.postMessage", {"channel": channel or SLACK_USER, **({"thread_ts": ts} if ts else {}), **msgs[0]})
+            for m in msgs[1:]:
+                slack("chat.postMessage", {"channel": SLACK_USER, **m})
+    except Exception as e:
+        print("slack error:", e, flush=True)
 
 
 # ---------- scheduler ----------
@@ -637,7 +663,7 @@ def new_from_idea(idea):
 
 # ---------- login ----------
 SESSION_COOKIE, SESSION_DAYS = "qw_session", 30
-OPEN_PATHS = {"/signin", "/health", "/auth/google", "/auth/google/callback"}
+OPEN_PATHS = {"/signin", "/health", "/auth/google", "/auth/google/callback", "/slack/actions"}  # Slack: signature instead
 OAUTH_COOKIE = "qw_oauth"
 MAX_FAILS, LOCK_SECONDS = 5, 900
 FAILS = {}  # client ip -> recent failed sign-in times
@@ -1092,12 +1118,12 @@ def init():
 async def lifespan(_):
     if GOOGLE_ID and not (GOOGLE_SECRET and ALLOWED_EMAILS):  # fail closed: without the list any Google account gets in
         raise SystemExit("GOOGLE_CLIENT_ID is set: also set GOOGLE_CLIENT_SECRET and QUILLWORK_ALLOWED_EMAILS")
+    if SLACK_TOKEN and not (SLACK_SECRET and SLACK_USER):  # fail closed: unsigned or anyone's button presses
+        raise SystemExit("SLACK_BOT_TOKEN is set: also set SLACK_SIGNING_SECRET and SLACK_USER_ID")
     if BASE not in LOCAL and not auth_on():  # fail closed: never serve a public URL without a login
         raise SystemExit("PUBLIC_URL is set but no sign-in is: set QUILLWORK_PASSWORD_HASH (python app.py hash-password) or Google sign-in")
     init()
     threading.Thread(target=loop, daemon=True).start()
-    if TG_TOKEN:
-        threading.Thread(target=tg_loop, daemon=True).start()
     yield
 
 
@@ -1184,6 +1210,22 @@ def google_callback(request: Request, state: str = "", code: str = "", error: st
         r = HTMLResponse(page_signin(f"Google sign-in failed: {e}"), 401)
     r.delete_cookie(OAUTH_COOKIE, path="/auth/google")
     return r
+
+
+@app.post("/slack/actions")
+async def slack_actions(request: Request):
+    # No session or Origin here: Slack calls this, and its signature is the check.
+    body = await request.body()
+    if not slack_signed(request.headers, body):
+        raise HTTPException(401, "Bad Slack signature")
+    try:
+        payload = json.loads(urllib.parse.parse_qs(body.decode()).get("payload", ["{}"])[0])
+    except ValueError:
+        raise HTTPException(400, "Bad payload") from None
+    calls, job = slack_handle(payload)
+    if calls or job:
+        threading.Thread(target=slack_run, args=(calls, job), daemon=True).start()
+    return Response(status_code=200)  # empty 200: acknowledges the press and closes the feedback form
 
 
 @app.post("/signout", dependencies=[Depends(same_origin)])

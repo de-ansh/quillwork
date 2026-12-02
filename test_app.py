@@ -100,30 +100,73 @@ assert status_for("localhost:8787") == 200 and status_for("127.0.0.1:8787") == 2
 assert status_for("attacker.example:8787") == 400
 print("ok host check")
 
-# telegram: buttons act on the right post, strangers are ignored (temp DB, no network)
-import tempfile
+# slack: signed requests only, owner only, buttons act on the right post (temp DB, Slack API faked)
+import tempfile, hmac as _hmac, hashlib as _hl, json as _js, urllib.parse as _uq, asyncio
 from pathlib import Path
-from app import draft_msg, tg_handle, DRAFT_REF
+from app import draft_msg, slack_handle, slack_signed, slack_run
 tmp = Path(tempfile.mkdtemp())
-app.DB, app.SETTINGS = tmp / "posts.db", tmp / "settings.json"
+app.DB, app.SETTINGS, app.DATA = tmp / "posts.db", tmp / "settings.json", tmp
 app.init()
 with app.db() as c:
     ok = c.execute("INSERT INTO posts(slot, text, status) VALUES('2099-01-01T10:30', 'Hello world', 'draft')").lastrowid
     ph = c.execute("INSERT INTO posts(slot, text, status) VALUES('2099-01-02T10:30', 'Saved [X ms]', 'draft')").lastrowid
-m = draft_msg(ok, "2099-01-01T10:30", "Hello world")
-assert DRAFT_REF.match(m["text"])[1] == str(ok) and [b["callback_data"] for b in m["reply_markup"]["inline_keyboard"][0]] == [f"approve:{ok}", f"regenerate:{ok}", f"skip:{ok}"]
-press = lambda chat, data: {"callback_query": {"id": "q", "data": data, "message": {"chat": {"id": chat}}}}
-assert tg_handle(press(999, f"approve:{ok}"), "42") == []  # stranger
-assert "TELEGRAM_CHAT_ID=999" in tg_handle(press(999, "x"), "")[0]["text"]  # setup hint when unconfigured
-r = tg_handle(press(42, f"approve:{ok}"), "42")
-assert r[0]["chat_id"] == "42" and r[0]["text"].startswith("Approved"), r
-assert "placeholder [X ms]" in tg_handle(press(42, f"approve:{ph}"), "42")[0]["text"]
-assert tg_handle(press(42, f"skip:{ph}"), "42")[0]["text"] == "Skipped"
-assert tg_handle(press(42, "delete:1"), "42")[0]["text"] == "Unknown button"
-assert "reply to a draft" in tg_handle({"message": {"chat": {"id": 42}, "text": "hi"}}, "42")[0]["text"]
+m = draft_msg(ok, "2099-01-01T10:30", "Hello <world> & *you*")
+assert m["text"].startswith(f"Draft #{ok} for") and m["blocks"][1]["text"]["type"] == "plain_text"  # no mrkdwn: post text shown as is
+assert [(e["action_id"], e["value"]) for e in m["blocks"][2]["elements"]] == [(d, str(ok)) for d in ("approve", "regenerate", "feedback", "skip")]
+
+app.SLACK_SECRET, app.SLACK_USER, app.SLACK_TOKEN = "shh", "U1", "xoxb-test"
+def signed_headers(body, ts=1000):
+    return {"x-slack-request-timestamp": str(ts), "x-slack-signature": "v0=" + _hmac.new(b"shh", f"v0:{ts}:".encode() + body, _hl.sha256).hexdigest()}
+assert slack_signed(signed_headers(b"x"), b"x", now=1100) and not slack_signed(signed_headers(b"x"), b"y", now=1100)
+assert not slack_signed(signed_headers(b"x"), b"x", now=1000 + 301)  # replayed after 5 minutes
+assert not slack_signed({"x-slack-request-timestamp": "1000", "x-slack-signature": "v0=00"}, b"x", now=1000)
+
+press = lambda user, do, pid: {"type": "block_actions", "user": {"id": user}, "trigger_id": "T1",
+                               "container": {"channel_id": "D1", "message_ts": "111.1"}, "actions": [{"action_id": do, "value": str(pid)}]}
+assert slack_handle(press("U2", "approve", ok)) == ([], None)  # not the owner
+assert slack_handle(press("U1", "approve", ok)) == ([], ("approve", ok, "", "D1", "111.1"))
+assert slack_handle(press("U1", "delete", ok)) == ([], None) and slack_handle(press("U1", "approve", "x")) == ([], None)
+calls, job = slack_handle(press("U1", "feedback", ok))
+assert job is None and calls[0][0] == "views.open" and calls[0][1]["trigger_id"] == "T1" and calls[0][1]["view"]["private_metadata"] == f"{ok}|D1|111.1"
+sub = {"type": "view_submission", "user": {"id": "U1"}, "view": {"callback_id": "feedback", "private_metadata": f"{ok}|D1|111.1",
+       "state": {"values": {"fb": {"text": {"value": "  shorter  "}}}}}}
+assert slack_handle(sub) == ([], ("regenerate", ok, "shorter", "D1", "111.1"))
+
+sent = []
+_real_slack = app.slack
+app.slack = lambda method, data: sent.append((method, data)) or {"ok": True}
+slack_run([], ("approve", ok, "", "D1", "111.1"))
+assert sent[-1][0] == "chat.postMessage" and sent[-1][1]["thread_ts"] == "111.1" and sent[-1][1]["text"].startswith("Approved"), sent
+slack_run([], ("approve", ph, "", "D1", "222.2"))
+assert "placeholder [X ms]" in sent[-1][1]["text"]  # same rule as the web page
+slack_run([], ("skip", ph, "", "D1", "222.2"))
+assert sent[-1][1]["text"] == "Skipped"
 with app.db() as c:
     assert [r[0] for r in c.execute("SELECT status FROM posts ORDER BY id")] == ["approved", "skipped"]
-print("ok telegram")
+
+ran = []
+app.slack_run = lambda calls, job: ran.append(job)
+def slack_post(body, headers):
+    out = {}
+    async def send(m):
+        if m["type"] == "http.response.start":
+            out["status"] = m["status"]
+    async def receive():
+        return {"type": "http.request", "body": body}
+    hdrs = [(b"host", b"localhost:8787"), (b"content-type", b"application/x-www-form-urlencoded")] + [(k.encode(), v.encode()) for k, v in headers.items()]
+    asyncio.run(app.app({"type": "http", "method": "POST", "path": "/slack/actions", "query_string": b"", "scheme": "http",
+                         "server": ("127.0.0.1", 8787), "client": ("127.0.0.1", 5000), "headers": hdrs}, receive, send))
+    return out["status"]
+import time as _t
+body = ("payload=" + _uq.quote(_js.dumps(press("U1", "skip", ok)))).encode()
+assert slack_post(body, {}) == 401 and slack_post(body, signed_headers(body + b"x", int(_t.time()))) == 401
+app.PASSWORD_HASH, app._SESSION_KEY = app.hash_password("x" * 12), None
+assert app.auth_on()
+assert slack_post(body, signed_headers(body, int(_t.time()))) == 200  # open path: works with the login on, signature is the check
+import threading as _th; _th.Event().wait(0.2)
+assert ran and ran[-1] == ("skip", ok, "", "D1", "111.1"), ran
+app.slack, app.slack_run, app.PASSWORD_HASH, app._SESSION_KEY, app.SLACK_TOKEN, app.SLACK_USER = _real_slack, slack_run, "", None, "", ""
+print("ok slack")
 
 # suggested ideas: parsed from Gemini's list, prompt avoids recent posts and queued ideas, escaped on the page
 from app import parse_ideas, suggest_ideas
