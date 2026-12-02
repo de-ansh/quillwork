@@ -137,3 +137,13 @@ page = app.page_home("", ['Say "no" <b>'])
 assert 'value="Say &quot;no&quot; &lt;b&gt;"' in page and "Ideas for your next post" in page and "<b>" not in page.split("Ideas for your next post")[1].split("</section>")[0]
 assert "Ideas for your next post" not in app.page_home("")
 print("ok suggest ideas")
+
+# PUBLIC_URL: the public address joins localhost for host, origin and the LinkedIn callback
+import os, subprocess, sys
+probe = "import app; print(app.HOSTS, sorted(app.ORIGINS), app.REDIRECT)"
+pub = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True,
+                     env={**os.environ, "PUBLIC_URL": "https://quill.example.com/"}).stdout
+assert "['127.0.0.1', 'localhost', 'quill.example.com']" in pub and "'https://quill.example.com'" in pub and pub.strip().endswith("https://quill.example.com/callback"), pub
+local = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, env={**os.environ, "PUBLIC_URL": ""}).stdout
+assert "['127.0.0.1', 'localhost']" in local and local.strip().endswith("http://localhost:8787/callback"), local
+print("ok public url")
