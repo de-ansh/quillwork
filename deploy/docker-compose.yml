@@ -1,0 +1,74 @@
+# The multi-user Quillwork: Postgres, the FastAPI backend, and the React app behind nginx.
+#   cd deploy && cp .env.example .env   # fill it in
+#   docker compose up -d --build
+# Only the web container listens, on 127.0.0.1:${WEB_PORT}; put an HTTPS proxy (Caddy) in front of it.
+# Explicit project and container names: Compose otherwise names a project after its folder, and two projects with the
+# same name replace each other's services (this happened once with two "backend" folders).
+name: quillwork-app
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: quillwork-app-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: quillwork
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: quillwork
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quillwork"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ../backend
+    image: quillwork-app-backend
+    container_name: quillwork-app-backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://quillwork:${POSTGRES_PASSWORD}@postgres:5432/quillwork
+    volumes:
+      - data:/data  # generated images
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build: ../frontend
+    image: quillwork-app-web
+    container_name: quillwork-app-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8090}:80"
+    depends_on:
+      - backend
+
+  backup:
+    # Daily dump, newest 14 kept, in deploy/backups. Written as .partial first so a failed dump never looks complete.
+    image: postgres:16-alpine
+    container_name: quillwork-app-backup
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./backups:/backups
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        while true; do
+          f=/backups/quillwork-$$(date -u +%Y%m%d-%H%M%S).dump
+          if pg_dump -h postgres -U quillwork -Fc quillwork > $$f.partial; then mv $$f.partial $$f; else rm -f $$f.partial; echo "backup failed"; fi
+          ls -1t /backups/*.dump 2>/dev/null | tail -n +15 | xargs -r rm -f
+          sleep 86400
+        done
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  data:
