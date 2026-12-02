@@ -97,6 +97,8 @@ async def test_actions_follow_the_rules(client, ready_user, fake_ai, published, 
     pid = (await draft(client))["id"]
     r = await act(client, pid, "approve", text="It saved [X ms] per call")
     assert r.status_code == 400 and "placeholder [X ms]" in r.json()["detail"]
+    r = await act(client, pid, "save", text="x" * 3001)
+    assert r.status_code == 400 and r.json()["detail"] == "Post must be 1 to 3000 characters"  # our message, not a schema error
     assert (await act(client, pid, "save", text="Edited text")).json()["post"]["text"] == "Edited text"
     assert (await act(client, pid, "approve")).json()["post"]["status"] == "approved"
     r = await act(client, pid, "regenerate", feedback="shorter please")
@@ -104,7 +106,8 @@ async def test_actions_follow_the_rules(client, ready_user, fake_ai, published, 
     assert "shorter please" in fake_ai[-1]["prompt"] and "Edited text" in fake_ai[-1]["prompt"]
     assert (await client.get("/api/v1/feedback")).json()[0]["text"] == "shorter please"
     assert (await act(client, pid, "x")).json()["post"]["x_text"] == "X post"
-    assert (await act(client, pid, "image")).json()["post"]["has_image"]
+    first = (await act(client, pid, "image")).json()["post"]
+    assert first["has_image"] and first["image_url"].startswith(f"/api/v1/posts/{pid}/image?v=post-{pid}-")
     img = await client.get(f"/api/v1/posts/{pid}/image")
     assert img.status_code == 200 and img.content == b"\x89PNG fake"
     r = await act(client, pid, "post_now")
