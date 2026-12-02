@@ -77,6 +77,9 @@ async def test_profile_validation(client, ready_user):
     assert good["topics"] == ["APIs", "Teams"]
     assert (await client.put("/api/v1/profile", json={**good, "topics": []}, headers=ORIGIN)).status_code == 422
     assert (await client.put("/api/v1/profile", json={**good, "times": ["9am"]}, headers=ORIGIN)).status_code == 422
+    assert (await client.put("/api/v1/profile", json={**good, "days": ["Tue"], "times": []}, headers=ORIGIN)).status_code == 422
+    unscheduled = (await client.put("/api/v1/profile", json={**good, "days": [], "times": []}, headers=ORIGIN))
+    assert unscheduled.status_code == 200 and unscheduled.json()["days"] == []  # profile first, schedule later
     r = await client.put("/api/v1/profile", json={**good, "days": ["Fri", "Mon"], "times": ["18:00", "09:00"]}, headers=ORIGIN)
     assert r.json()["days"] == ["Mon", "Fri"] and r.json()["times"] == ["09:00", "18:00"]
 

@@ -1,0 +1,60 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Quillwork palette: navy ink and gold from the logo, warm paper background. Light and dark follow the OS. */
+@layer base {
+  :root {
+    --background: 45 20% 95%;
+    --foreground: 225 30% 15%;
+    --card: 0 0% 100%;
+    --card-foreground: 225 30% 15%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 225 30% 15%;
+    --primary: 222 44% 20%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 45 15% 91%;
+    --secondary-foreground: 225 30% 15%;
+    --muted: 45 15% 91%;
+    --muted-foreground: 224 11% 44%;
+    --accent: 45 15% 91%;
+    --accent-foreground: 225 30% 15%;
+    --destructive: 0 55% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 45 13% 87%;
+    --input: 45 13% 87%;
+    --ring: 38 83% 43%;
+    --gold: 38 83% 43%;
+    --success: 154 63% 33%;
+    --info: 218 58% 44%;
+    --radius: 0.75rem;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: 223 32% 9%;
+      --foreground: 222 30% 93%;
+      --card: 222 33% 14%;
+      --card-foreground: 222 30% 93%;
+      --popover: 222 33% 14%;
+      --popover-foreground: 222 30% 93%;
+      --primary: 225 40% 93%;
+      --primary-foreground: 222 44% 12%;
+      --secondary: 223 29% 22%;
+      --secondary-foreground: 222 30% 93%;
+      --muted: 223 29% 22%;
+      --muted-foreground: 222 13% 66%;
+      --accent: 223 29% 22%;
+      --accent-foreground: 222 30% 93%;
+      --destructive: 0 80% 70%;
+      --destructive-foreground: 222 44% 12%;
+      --border: 223 29% 22%;
+      --input: 223 29% 22%;
+      --ring: 39 89% 60%;
+      --gold: 39 89% 60%;
+      --success: 152 49% 53%;
+      --info: 220 100% 74%;
+    }
+  }
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground antialiased; }
+}

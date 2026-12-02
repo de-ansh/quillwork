@@ -10,7 +10,7 @@ docker compose up -d            # Postgres on 127.0.0.1:5433 (and the quillwork_
 cp .env.example .env            # fill in SECRET_KEY and ENCRYPTION_KEY (commands inside)
 uv sync
 uv run alembic upgrade head
-uv run uvicorn app.main:app --reload --port 8000   # API docs at http://localhost:8000/api/docs
+uv run uvicorn app.main:app --reload --port 8010   # 8010: Quantara uses 8000. API docs at http://localhost:8010/api/docs
 uv run pytest                   # needs the Postgres above; tests never reach the internet
 ```
 

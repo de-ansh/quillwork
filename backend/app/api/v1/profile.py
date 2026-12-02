@@ -46,7 +46,9 @@ async def put_profile(body: ProfileIO, user: User = Depends(current_user), db: A
     body.times = sorted({t.strip() for t in body.times if t.strip()})
     if not body.topics:
         raise HTTPException(422, "Add at least one topic")
-    if err := check_schedule(body.days, body.times, body.draft_hours_ahead):
+    # No days and no times yet is allowed (a new user fills in their profile first; nothing is posted until they pick a
+    # schedule). Once either is given, the whole schedule must be valid.
+    if (body.days or body.times) and (err := check_schedule(body.days, body.times, body.draft_hours_ahead)):
         raise HTTPException(422, err)
     p = await db.get(Profile, user.id)
     for k in FIELDS:
