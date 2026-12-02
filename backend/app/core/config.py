@@ -1,6 +1,7 @@
 """Settings from the environment (or backend/.env)."""
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,6 +15,8 @@ class Settings(BaseSettings):
     encryption_key: str  # Fernet key for LinkedIn tokens and Gemini keys: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
     session_days: int = 30
     data_dir: str = "data"  # generated images live in <data_dir>/images/<user id>/
+    scheduler_enabled: bool = True
+    scheduler_interval_seconds: int = Field(60, ge=1)
 
     linkedin_client_id: str = ""
     linkedin_client_secret: str = ""
