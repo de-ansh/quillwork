@@ -38,21 +38,15 @@ docker compose up -d --build
 - Logs: `docker compose logs -f`. Stop: `docker compose down`. After pulling new code: `docker compose up -d --build`.
 - The Mac must be awake at post time; a sleeping Mac pauses Docker too.
 
-## Run behind a public URL
+## Sign-in and public URL
 
-Quillwork has no login of its own: anyone who can open it can post to your LinkedIn. Only put it on the internet behind a proxy that asks for a password, for example Caddy:
+Quillwork has its own sign-in. With no password set it is open, which is fine on `localhost` only.
 
-```
-quill.example.com {
-	basic_auth {
-		quill <hash from: caddy hash-password>
-	}
-	header X-Frame-Options DENY
-	reverse_proxy quillwork:8787
-}
-```
+1. `python app.py hash-password` (in Docker: `docker compose run --rm quillwork python app.py hash-password`) and put the printed `QUILLWORK_PASSWORD_HASH=...` line in `.env`.
+2. Optional 2FA: `python app.py new-totp`, add the key to your authenticator app, then put `QUILLWORK_TOTP_SECRET=...` in `.env`. Sign-in then asks for the 6-digit code.
+3. Restart. Sessions last 30 days; **Sign out** is in the top bar. Changing the password signs out every session. Five wrong tries from one address lock it out for 15 minutes.
 
-Then set `PUBLIC_URL=https://quill.example.com` in `.env` (the app accepts that address alongside localhost and uses it for the LinkedIn callback) and add `https://quill.example.com/callback` to your LinkedIn app's redirect URLs.
+To serve it at a real URL, put it behind an HTTPS proxy (for example Caddy: `reverse_proxy quillwork:8787` plus `header X-Frame-Options DENY`), set `PUBLIC_URL=https://quill.example.com` in `.env`, and add `https://quill.example.com/callback` to your LinkedIn app's redirect URLs. With `PUBLIC_URL` set and no password, Quillwork refuses to start.
 
 ## How it works
 

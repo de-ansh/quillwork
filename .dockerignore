@@ -10,3 +10,4 @@ images
 logs
 docs
 *.md
+session.key
