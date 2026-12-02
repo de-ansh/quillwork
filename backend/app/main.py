@@ -1,0 +1,21 @@
+from urllib.parse import urlparse
+
+from fastapi import APIRouter, FastAPI
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from app.api.v1 import account, auth
+from app.core.config import get_settings
+
+app = FastAPI(title="Quillwork", docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
+# Only our own host names: a DNS-rebinding page can't read the API.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted({"localhost", "127.0.0.1", urlparse(get_settings().public_url).hostname}))
+
+api = APIRouter(prefix="/api/v1")
+api.include_router(auth.router)
+api.include_router(account.router)
+app.include_router(api)
+
+
+@app.get("/api/health")
+async def health():
+    return {"ok": True}

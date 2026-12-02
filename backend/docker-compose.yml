@@ -1,0 +1,21 @@
+# Local Postgres for development and tests: `docker compose up -d` in backend/.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: quillwork-postgres-dev
+    environment:
+      POSTGRES_USER: quillwork
+      POSTGRES_PASSWORD: quillwork
+      POSTGRES_DB: quillwork
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quillwork"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+volumes:
+  pgdata:
