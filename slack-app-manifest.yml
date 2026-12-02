@@ -1,14 +1,15 @@
 # Create the Slack app: https://api.slack.com/apps -> Create New App -> From a manifest -> paste this.
-# Replace YOUR_PUBLIC_URL with Quillwork's PUBLIC_URL (Slack must reach it over HTTPS).
+# After pasting, save your Bot Token, Signing Secret and Member ID in Quillwork Settings, then replace the two URLs
+# below with the Interactivity and Events URLs shown in Quillwork Settings.
 display_information:
   name: Quillwork
-  description: Approve, rewrite or skip your LinkedIn drafts from Slack.
+  description: Approve, rewrite, skip, and queue LinkedIn post ideas from Slack.
   background_color: "#1d2a4a"
 features:
   app_home:
     home_tab_enabled: false
     messages_tab_enabled: true
-    messages_tab_read_only_enabled: true
+    messages_tab_read_only_enabled: false
   bot_user:
     display_name: Quillwork
     always_online: false
@@ -17,10 +18,15 @@ oauth_config:
     bot:
       - chat:write
       - im:write
+      - im:history
 settings:
+  event_subscriptions:
+    request_url: https://YOUR_PUBLIC_URL/api/v1/slack/YOUR_WEBHOOK_TOKEN/events
+    bot_events:
+      - message.im
   interactivity:
     is_enabled: true
-    request_url: https://YOUR_PUBLIC_URL/slack/actions
+    request_url: https://YOUR_PUBLIC_URL/api/v1/slack/YOUR_WEBHOOK_TOKEN/actions
   org_deploy_enabled: false
   socket_mode_enabled: false
   token_rotation_enabled: false

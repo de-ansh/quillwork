@@ -16,6 +16,10 @@ class User(Base):
     google_sub: Mapped[str | None] = mapped_column(String(100), unique=True)
     timezone: Mapped[str] = mapped_column(String(64), default="UTC")  # IANA name; slots are in the user's local time
     gemini_key_enc: Mapped[str | None] = mapped_column(Text)  # the user's own Gemini API key, Fernet-encrypted
+    slack_bot_token_enc: Mapped[str | None] = mapped_column(Text)  # the user's Slack Bot User OAuth Token, Fernet-encrypted
+    slack_signing_secret_enc: Mapped[str | None] = mapped_column(Text)  # Slack App Signing Secret, Fernet-encrypted
+    slack_user_id: Mapped[str | None] = mapped_column(String(32))  # Slack Member ID (e.g. U0123ABCD)
+    slack_webhook_token: Mapped[str | None] = mapped_column(String(64), unique=True)  # routes Slack webhooks to this user
     session_version: Mapped[int] = mapped_column(Integer, default=0)  # bump to sign out every session
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
