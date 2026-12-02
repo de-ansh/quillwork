@@ -38,6 +38,22 @@ docker compose up -d --build
 - Logs: `docker compose logs -f`. Stop: `docker compose down`. After pulling new code: `docker compose up -d --build`.
 - The Mac must be awake at post time; a sleeping Mac pauses Docker too.
 
+## Run behind a public URL
+
+Quillwork has no login of its own: anyone who can open it can post to your LinkedIn. Only put it on the internet behind a proxy that asks for a password, for example Caddy:
+
+```
+quill.example.com {
+	basic_auth {
+		quill <hash from: caddy hash-password>
+	}
+	header X-Frame-Options DENY
+	reverse_proxy quillwork:8787
+}
+```
+
+Then set `PUBLIC_URL=https://quill.example.com` in `.env` (the app accepts that address alongside localhost and uses it for the LinkedIn callback) and add `https://quill.example.com/callback` to your LinkedIn app's redirect URLs.
+
 ## How it works
 
 - Every minute it checks for upcoming slots. Each slot within `draft_hours_ahead` hours gets a draft (status: draft).

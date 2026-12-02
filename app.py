@@ -18,8 +18,6 @@ DATA = Path(os.environ.get("QUILLWORK_DATA") or ROOT)  # where posts, settings a
 DB, SETTINGS, TOKEN = DATA / "posts.db", DATA / "settings.json", DATA / "token.json"
 BACKUPS, IMAGES = DATA / "backups", DATA / "images"
 PORT = 8787
-BASE = f"http://localhost:{PORT}"
-REDIRECT = BASE + "/callback"
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 STATE = secrets.token_urlsafe(16)
 LOCK = threading.Lock()
@@ -33,6 +31,12 @@ if (ROOT / ".env").exists():
         k, _, v = line.partition("=")
         if k.strip() and not line.strip().startswith("#"):
             os.environ.setdefault(k.strip(), v.strip())
+
+LOCAL = (f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}")
+BASE = os.environ.get("PUBLIC_URL", "").rstrip("/") or LOCAL[0]  # set PUBLIC_URL when served behind a proxy at a real URL
+REDIRECT = BASE + "/callback"
+ORIGINS = {*LOCAL, BASE}
+HOSTS = sorted({"localhost", "127.0.0.1", urllib.parse.urlparse(BASE).hostname})
 
 esc = html.escape
 
@@ -944,12 +948,12 @@ async def lifespan(_):
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 # Refuse other Host names so a DNS-rebinding page can't read drafts and settings.
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)
 
 
 def same_origin(request: Request):
     # Block other websites from posting to this local server (CSRF).
-    if request.headers.get("origin") not in (BASE, f"http://127.0.0.1:{PORT}"):
+    if request.headers.get("origin") not in ORIGINS:
         raise HTTPException(403, "Bad origin")
 
 
