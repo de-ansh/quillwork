@@ -84,7 +84,7 @@ export type NextDraft = {
     auto_suggest_ideas: boolean
     draft_hours_ahead: number
 }
-export type CalendarEntry = { time: string; status: PostStatus | "open"; post_id: number | null; label: string }
+export type CalendarEntry = { time: string; status: PostStatus | "open"; post_id: number | null; label: string; post: Post | null }
 export type Calendar = { timezone: string; today: string; days: { date: string; entries: CalendarEntry[] }[] }
 
 /** Same rule as the server: Approve and Post now refuse while a [placeholder] is left. */

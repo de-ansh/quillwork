@@ -150,6 +150,26 @@ async def test_calendar_in_user_timezone(client, ready_user, fake_ai):
     entries = [e for d in cal["days"] for e in d["entries"]]
     assert cal["timezone"] == "Asia/Kolkata" and any(e["post_id"] == pid and e["time"] == "10:30" for e in entries)
     assert any(e["status"] == "open" for e in entries)
+    assert next(e for e in entries if e["post_id"] == pid)["post"]["text"].startswith("Draft")
+
+
+async def test_calendar_week_offset(client, ready_user, db):
+    u = await ready_user()
+    signed_in(client, u)
+    db.add_all([Post(user_id=u.id, slot=datetime.now(UTC) + timedelta(weeks=w), status="draft", text=f"week {w}") for w in (-3, 0, 10)])
+    await db.commit()
+
+    async def week(offset):
+        cal = (await client.get("/api/v1/calendar", params={"weeks": 1, "offset": offset})).json()
+        entries = [e for d in cal["days"] for e in d["entries"]]
+        return cal, [e["post"]["text"] for e in entries if e["post"]], [e for e in entries if e["status"] == "open"]
+    this, texts, _ = await week(0)
+    assert len(this["days"]) == 7 and this["today"] in [d["date"] for d in this["days"]] and texts == ["week 0"]
+    _, texts, opened = await week(-3)
+    assert texts == ["week -3"] and not opened  # no open slots in the past
+    _, texts, opened = await week(10)
+    assert texts == ["week 10"] and len(opened) == 2  # Tue and Fri, beyond the default horizon
+    assert (await client.get("/api/v1/calendar?offset=53")).status_code == 422
 
 
 async def test_users_never_see_or_touch_each_others_data(client, ready_user, fake_ai, published, db):

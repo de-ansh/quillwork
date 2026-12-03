@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.schemas import PostOut
 from app.core.database import get_db
 from app.core.deps import current_user
 from app.core.security import same_origin
@@ -83,25 +84,26 @@ async def profile_from_resume(body: ResumeIn, user: User = Depends(current_user)
 
 
 @router.get("/calendar")
-async def calendar(weeks: int = Query(5, ge=1, le=8), user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    """Days from Monday of this week in the user's time zone, each with its posts and open future slots."""
+async def calendar(weeks: int = Query(5, ge=1, le=8), offset: int = Query(0, ge=-52, le=52), user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Days from Monday of this week (moved by `offset` weeks) in the user's time zone, each with its posts and open future slots."""
     zone, now = ZoneInfo(user.timezone), datetime.now(UTC)
     local_now = now.astimezone(zone)
-    start = local_now.date() - timedelta(days=local_now.weekday())
+    start = local_now.date() - timedelta(days=local_now.weekday()) + timedelta(weeks=offset)
     days: dict[date, list] = {start + timedelta(days=d): [] for d in range(weeks * 7)}
     first = datetime.combine(start, datetime.min.time(), tzinfo=zone)
+    end = datetime.combine(start + timedelta(weeks=weeks), datetime.min.time(), tzinfo=zone)
     taken = set()
-    for p in (await db.execute(select(Post).where(Post.user_id == user.id, Post.slot >= first))).scalars():
+    for p in (await db.execute(select(Post).where(Post.user_id == user.id, Post.slot >= first, Post.slot < end))).scalars():
         local = p.slot.astimezone(zone)
         if local.date() in days:
-            days[local.date()].append({"time": local.strftime("%H:%M"), "status": p.status, "post_id": p.id,
+            days[local.date()].append({"time": local.strftime("%H:%M"), "status": p.status, "post_id": p.id, "post": PostOut.of(p),
                                        "label": (p.idea or p.topic or (p.text or "").split("\n")[0])[:80]})
             taken.add(p.slot)
     prof = await db.get(Profile, user.id)
-    for slot in upcoming_slots(prof.days, prof.times, user.timezone, now, horizon_days=weeks * 7):
+    for slot in upcoming_slots(prof.days, prof.times, user.timezone, now, horizon_days=(end.date() - local_now.date()).days):
         local = slot.astimezone(zone)
         if local.date() in days and slot not in taken:
-            days[local.date()].append({"time": local.strftime("%H:%M"), "status": "open", "post_id": None,
+            days[local.date()].append({"time": local.strftime("%H:%M"), "status": "open", "post_id": None, "post": None,
                                        "label": f"Drafted {prof.draft_hours_ahead}h before"})
     return {"timezone": user.timezone, "today": local_now.date().isoformat(),
             "days": [{"date": d.isoformat(), "entries": sorted(e, key=lambda x: x["time"])} for d, e in days.items()]}

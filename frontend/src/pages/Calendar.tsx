@@ -1,16 +1,17 @@
 import { useMemo, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "react-router-dom"
-import { CalendarPlus, Globe } from "lucide-react"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { CalendarPlus, ChevronLeft, ChevronRight, Globe } from "lucide-react"
 import Notice from "@/components/Notice"
 import PageHeader from "@/components/PageHeader"
 import { PanelMessage, PanelSkeleton } from "@/components/Panel"
+import PlannerCard from "@/components/PlannerCard"
+import PostCard from "@/components/PostCard"
 import StatusChip from "@/components/StatusChip"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, Input, Textarea } from "@/components/ui/input"
 import { api, DAYS, errorMessage, formatSlot, type Calendar as CalendarData, type Post } from "@/lib/api"
-import { usePosts, useProfile } from "@/lib/queries"
+import { useMe, usePosts, useProfile } from "@/lib/queries"
 import { cn } from "@/lib/utils"
 
 function postOptionLabel(p: Post, tz: string): string {
@@ -18,11 +19,24 @@ function postOptionLabel(p: Post, tz: string): string {
     return `[${p.status}] ${formatSlot(p.slot, tz)} — ${snippet}`
 }
 
+const shortDate = (date: string) => new Date(date + "T00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+
 export default function Calendar() {
     const qc = useQueryClient()
+    const [view, setView] = useState<"week" | "month">("week")
+    const [offset, setOffset] = useState(0)
+    const [openId, setOpenId] = useState<number | null>(null)
+    const weeks = view === "week" ? 1 : 5
     const { data, isLoading, error } = useQuery({
-        queryKey: ["calendar"],
-        queryFn: async () => (await api.get<CalendarData>("/calendar")).data,
+        queryKey: ["calendar", weeks, offset],
+        queryFn: async () => (await api.get<CalendarData>("/calendar", { params: { weeks, offset } })).data,
+        placeholderData: keepPreviousData,
+    })
+    const { data: me } = useMe()
+    const openPost = useQuery({
+        queryKey: ["posts", "one", openId],
+        queryFn: async () => (await api.get<Post>(`/posts/${openId}`)).data,
+        enabled: openId !== null,
     })
     const { data: profile } = useProfile()
     const todo = usePosts("todo")
@@ -106,8 +120,8 @@ export default function Calendar() {
         <div className="space-y-6">
             <PageHeader
                 eyebrow="Publishing Schedule"
-                title="Calendar"
-                description="Click any open slot or + Schedule on a date to pick which post goes live on that day and time."
+                title="Planner"
+                description="Review, edit and approve what goes live. Click an open slot, or + on a date, to fill it."
                 actions={
                     data && (
                         <span className="inline-flex items-center gap-1.5 rounded-lg border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-subtle">
@@ -117,6 +131,26 @@ export default function Calendar() {
                     )
                 }
             />
+
+            <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center rounded-lg border bg-card shadow-subtle">
+                    <Button variant="ghost" size="icon" aria-label="Previous week" disabled={offset <= -52} onClick={() => setOffset(offset - 1)}>
+                        <ChevronLeft className="h-4 w-4" aria-hidden />
+                    </Button>
+                    <span className="min-w-[8.5rem] text-center text-sm font-medium" aria-live="polite">
+                        {data && `${shortDate(data.days[0].date)} – ${shortDate(data.days[data.days.length - 1].date)}`}
+                    </span>
+                    <Button variant="ghost" size="icon" aria-label="Next week" disabled={offset >= 52} onClick={() => setOffset(offset + 1)}>
+                        <ChevronRight className="h-4 w-4" aria-hidden />
+                    </Button>
+                </div>
+                {offset !== 0 && <Button variant="outline" size="sm" onClick={() => setOffset(0)}>This week</Button>}
+                <div role="group" aria-label="Planner view" className="ml-auto inline-flex rounded-lg border bg-card p-0.5 shadow-subtle">
+                    {(["week", "month"] as const).map((v) => (
+                        <Button key={v} size="sm" variant={view === v ? "default" : "ghost"} aria-pressed={view === v} className="capitalize" onClick={() => setView(v)}>{v}</Button>
+                    ))}
+                </div>
+            </div>
 
             {data && (
                 <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card px-4 py-2.5 shadow-subtle">
@@ -139,7 +173,7 @@ export default function Calendar() {
                 </div>
             ) : (
                 <div className="overflow-hidden rounded-xl border bg-card shadow-subtle">
-                    <div className="hidden grid-cols-7 border-b bg-muted/40 md:grid">
+                    <div className="hidden grid-cols-7 border-b bg-muted/40 xl:grid">
                         {DAYS.map((d) => (
                             <div key={d} className="px-3 py-2.5 text-center text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                                 {d}
@@ -147,7 +181,7 @@ export default function Calendar() {
                         ))}
                     </div>
 
-                    <div className="grid grid-cols-1 gap-px bg-border md:grid-cols-7">
+                    <div className="grid grid-cols-1 gap-px bg-border xl:grid-cols-7">
                         {data!.days.map(({ date, entries }) => {
                             const isToday = date === data!.today
                             const past = date < data!.today
@@ -160,10 +194,11 @@ export default function Calendar() {
                                 <div
                                     key={date}
                                     className={cn(
-                                        "group min-h-[7rem] bg-card p-2.5 text-xs transition-colors",
+                                        "group min-h-[7rem] min-w-0 bg-card p-2.5 text-xs transition-colors",
+                                        view === "week" && "xl:min-h-[28rem]",
                                         isToday && "bg-gold/[0.04] ring-1 ring-inset ring-gold/60",
                                         past && !isToday && "bg-muted/15 opacity-75",
-                                        !entries.length && past && "hidden md:block",
+                                        !entries.length && past && "hidden xl:block",
                                     )}
                                 >
                                     <div className="mb-2 flex items-center justify-between gap-1">
@@ -192,6 +227,10 @@ export default function Calendar() {
 
                                     <div className="space-y-1.5">
                                         {entries.map((e, i) => {
+                                            const post = e.post
+                                            if (post && view === "week") {
+                                                return <PlannerCard key={post.id} post={post} time={e.time} label={e.label} onOpen={() => setOpenId(post.id)} />
+                                            }
                                             const inner = (
                                                 <>
                                                     <div className="flex flex-wrap items-center justify-between gap-1">
@@ -203,15 +242,16 @@ export default function Calendar() {
                                                     </p>
                                                 </>
                                             )
-                                            if (e.post_id) {
+                                            if (post) {
                                                 return (
-                                                    <Link
-                                                        key={i}
-                                                        to={`/#post-${e.post_id}`}
-                                                        className="block rounded-lg border bg-background p-2 transition-colors hover:border-gold/50 hover:bg-accent/50"
+                                                    <button
+                                                        key={post.id}
+                                                        type="button"
+                                                        onClick={() => setOpenId(post.id)}
+                                                        className="block w-full rounded-lg border bg-background p-2 text-left transition-colors hover:border-gold/50 hover:bg-accent/50"
                                                     >
                                                         {inner}
-                                                    </Link>
+                                                    </button>
                                                 )
                                             }
                                             return (
@@ -232,6 +272,20 @@ export default function Calendar() {
                     </div>
                 </div>
             )}
+
+            <Dialog open={openId !== null} onOpenChange={(o) => !o && setOpenId(null)}>
+                {/* a stray click outside must not throw away unsaved edits; Escape and the close button still work */}
+                <DialogContent
+                    onInteractOutside={(e) => e.preventDefault()}
+                    className="left-auto right-0 top-0 block h-full max-w-2xl translate-x-0 translate-y-0 overflow-y-auto p-4 pt-12 data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-top-0 data-[state=open]:slide-in-from-top-0 sm:rounded-none sm:p-6 sm:pt-12"
+                >
+                    <DialogTitle className="sr-only">Post</DialogTitle>
+                    <DialogDescription className="sr-only">Edit, approve, reschedule or publish this post.</DialogDescription>
+                    {openPost.isError ? <PanelMessage alert>{errorMessage(openPost.error)}</PanelMessage>
+                        : openPost.data && me ? <PostCard key={`${openPost.data.id}:${openPost.data.text}`} post={openPost.data} timeZone={me.timezone} authorName={me.linkedin_name || me.name || undefined} />
+                            : <PanelSkeleton rows={6} />}
+                </DialogContent>
+            </Dialog>
 
             <Dialog open={!!pick} onOpenChange={(o) => !o && setPick(null)}>
                 <DialogContent>
