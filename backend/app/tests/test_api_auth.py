@@ -93,6 +93,7 @@ async def test_gemini_key_stored_encrypted_and_csrf(client, make_user, db):
 async def test_timezone_validated(client, make_user):
     signed_in(client, await make_user())
     assert (await client.patch("/api/v1/account", json={"timezone": "Mars/Base"}, headers=ORIGIN)).status_code == 422
+    assert (await client.patch("/api/v1/account", json={"timezone": "Asia/Calcutta"}, headers=ORIGIN)).json()["timezone"] == "Asia/Calcutta"
     assert (await client.patch("/api/v1/account", json={"timezone": "Asia/Kolkata"}, headers=ORIGIN)).json()["timezone"] == "Asia/Kolkata"
 
 
