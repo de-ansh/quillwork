@@ -50,6 +50,13 @@ docker compose up -d --build
 
 Put an HTTPS reverse proxy (such as Caddy) in front of `127.0.0.1:${WEB_PORT:-8090}`.
 
+To assign a Gemini API key to a specific user from the server:
+
+```sh
+cd deploy
+docker compose exec backend python -m app.cli set-gemini-key --email friend@example.com
+```
+
 ## Slack setup (optional, per user in Settings)
 
 1. Create a Slack app from [slack-app-manifest.yml](slack-app-manifest.yml) and install it to your workspace.
