@@ -132,6 +132,23 @@ async def test_needs_own_gemini_key(client, ready_user):
     assert r.status_code == 409 and "Gemini API key" in r.json()["detail"]
 
 
+async def test_shared_gemini_key_fallback_and_precedence(client, ready_user, fake_ai, monkeypatch):
+    monkeypatch.setattr(get_settings(), "default_gemini_api_key", "AIza-shared-server-key")
+    no_own = await ready_user("NoOwn", gemini=False)
+    has_own = await ready_user("HasOwn", gemini=True)
+
+    assert ai.has_key(no_own) and ai._resolve_key(no_own) == "AIza-shared-server-key"
+    assert ai._resolve_key(has_own) == "AIza-key-HasOwn"
+
+    signed_in(client, no_own)
+    me = (await client.get("/api/v1/account")).json()
+    assert not me["has_gemini_key"] and me["has_shared_gemini_key"] and me["gemini_key_hint"] is None
+    assert "AIza-shared-server-key" not in str(me)
+
+    r = await client.post("/api/v1/ideas/draft", json={"idea": "Shared key draft"}, headers=ORIGIN)
+    assert r.status_code == 200 and r.json()["idea"] == "Shared key draft"
+
+
 async def test_ideas_queue_suggest_and_queued_idea_used_first(client, ready_user, fake_ai, db):
     u = await ready_user()
     signed_in(client, u)

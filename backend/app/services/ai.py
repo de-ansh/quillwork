@@ -1,7 +1,8 @@
-"""Gemini, always with the user's own API key."""
+"""Gemini, using the user's own API key or an optional server-wide fallback key."""
 from google import genai
 from google.genai import errors, types
 
+from app.core.config import get_settings
 from app.core.security import decrypt
 from app.models import User
 
@@ -14,10 +15,22 @@ class AIError(Exception):
     pass
 
 
+def _resolve_key(user: User) -> str | None:
+    if user.gemini_key_enc:
+        return decrypt(user.gemini_key_enc)
+    fallback = get_settings().default_gemini_api_key.strip()
+    return fallback or None
+
+
+def has_key(user: User) -> bool:
+    return _resolve_key(user) is not None
+
+
 def _client(user: User) -> genai.Client:
-    if not user.gemini_key_enc:
+    key = _resolve_key(user)
+    if not key:
         raise NoGeminiKey("Add your Gemini API key in Settings first")
-    return genai.Client(api_key=decrypt(user.gemini_key_enc))
+    return genai.Client(api_key=key)
 
 
 async def generate(user: User, model: str, system: str, prompt: str) -> str:

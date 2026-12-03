@@ -23,6 +23,7 @@ class Me(BaseModel):
     name: str
     timezone: str
     has_gemini_key: bool
+    has_shared_gemini_key: bool
     gemini_key_hint: str | None  # last 4 characters, so the user can tell which key is stored
     linkedin_connected: bool
     linkedin_name: str | None
@@ -48,6 +49,7 @@ async def me(user: User = Depends(current_user), db: AsyncSession = Depends(get_
         name=user.name,
         timezone=user.timezone,
         has_gemini_key=bool(user.gemini_key_enc),
+        has_shared_gemini_key=bool(get_settings().default_gemini_api_key.strip()),
         gemini_key_hint=decrypt(user.gemini_key_enc)[-4:] if user.gemini_key_enc else None,
         linkedin_connected=live,
         linkedin_name=li.name if li else None,
