@@ -13,7 +13,7 @@ from app.models import Post, User
 from app.services import posts as svc
 
 router = APIRouter(prefix="/posts", tags=["posts"])
-Action = Literal["approve", "save", "skip", "regenerate", "post_now", "x", "save_x", "image", "image_remove"]
+Action = Literal["approve", "save", "skip", "regenerate", "post_now", "x", "save_x", "image", "image_remove", "reschedule"]
 
 
 async def owned(db: AsyncSession, user: User, post_id: int, lock: bool = False) -> Post:
@@ -45,7 +45,7 @@ async def act(post_id: int, action: Action, body: ActionIn | None = None, user: 
               db: AsyncSession = Depends(get_db)):
     body = body or ActionIn()
     post = await owned(db, user, post_id, lock=True)  # locked: the scheduler can't publish it mid-edit
-    msg = await svc.act(db, user, post, action, body.text, body.feedback, body.x_text)
+    msg = await svc.act(db, user, post, action, body.text, body.feedback, body.x_text, body.slot, body.local_slot)
     await db.refresh(post)
     return ActionResult(message=msg, post=PostOut.of(post))
 

@@ -9,7 +9,7 @@ from app.api.v1.schemas import PostOut
 from app.core.database import get_db
 from app.core.deps import current_user
 from app.core.security import same_origin
-from app.models import Feedback, Idea, User
+from app.models import Feedback, Idea, Post, User
 from app.services import posts as svc
 
 router = APIRouter(tags=["ideas"])
@@ -40,6 +40,8 @@ class IdeasIn(BaseModel):
 
 class DraftIn(BaseModel):
     idea: str = Field(min_length=1, max_length=2000)
+    slot: datetime | None = None
+    local_slot: str | None = Field(None, max_length=32)
 
 
 @router.get("/ideas/next", response_model=NextDraftOut)
@@ -69,10 +71,15 @@ async def delete_idea(idea_id: int, user: User = Depends(current_user), db: Asyn
 
 @router.post("/ideas/draft", dependencies=[Depends(same_origin)], response_model=PostOut)
 async def draft_now(body: DraftIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    """Write a draft from an idea for the next free slot."""
-    slot = await svc.next_free_slot(db, user)
-    if not slot:
-        raise HTTPException(409, "No free slot in the next 30 days: add days or times in Settings")
+    """Write a draft from an idea for a chosen slot or the next free default slot."""
+    if body.slot is not None or body.local_slot:
+        slot = svc.parse_target_slot(user, slot=body.slot, local_slot=body.local_slot)
+        if (await db.execute(select(Post.id).where(Post.user_id == user.id, Post.slot == slot).limit(1))).first():
+            raise HTTPException(409, "Another post is already scheduled for that date and time")
+    else:
+        slot = await svc.next_free_slot(db, user)
+        if not slot:
+            raise HTTPException(409, "No free slot in the next 30 days: add days or times in Settings")
     return PostOut.of(await svc.insert_draft(db, user, slot, idea=body.idea.strip()))
 
 

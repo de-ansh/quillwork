@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils"
 const NAV = [
     { to: "/", label: "Posts", icon: FileText },
     { to: "/ideas", label: "Ideas", icon: Lightbulb },
-    { to: "/calendar", label: "Calendar", icon: CalendarDays },
+    { to: "/calendar", label: "Planner", icon: CalendarDays },
     { to: "/settings", label: "Settings", icon: Settings2 },
 ] as const
 
@@ -176,7 +176,7 @@ export default function AppLayout() {
 
     return (
         <div className="flex min-h-screen bg-background text-foreground">
-            <aside className="sticky top-0 hidden h-screen w-64 shrink-0 border-r bg-card/90 lg:block">
+            <aside className="sidebar sticky top-0 hidden h-screen w-64 shrink-0 border-r lg:block">
                 <SidebarContent
                     me={me.data}
                     todoCount={todo.data?.length}
@@ -188,7 +188,7 @@ export default function AppLayout() {
             {mobileOpen && (
                 <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
                     <div className="fixed inset-0 bg-black/50 backdrop-blur-xs" onClick={() => setMobileOpen(false)} />
-                    <div className="relative z-10 flex h-full w-72 flex-col border-r bg-card shadow-elevated">
+                    <div className="sidebar relative z-10 flex h-full w-72 flex-col border-r shadow-elevated">
                         <button
                             type="button"
                             aria-label="Close navigation"

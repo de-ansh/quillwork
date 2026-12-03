@@ -5,13 +5,14 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.models import Feedback, Idea, LinkedInConnection, Post, Profile, User
 from app.services import ai, linkedin
 from app.services.links import link_source
-from app.services.schedule import check_schedule, upcoming_slots
+from app.services.schedule import check_schedule, format_slot, upcoming_slots
 from app.services.writing import (
     IMAGE_PROMPT,
     PLACEHOLDER,
@@ -92,8 +93,40 @@ def _drop_image(post: Post) -> None:
         p.unlink(missing_ok=True)
 
 
-async def act(db: AsyncSession, user: User, post: Post, do: str, text: str | None = None, feedback: str | None = None,
-              x_text: str | None = None) -> str:
+def parse_target_slot(
+    user: User, slot: datetime | None = None, local_slot: str | None = None, now: datetime | None = None
+) -> datetime:
+    """Resolve a user-chosen UTC datetime or local 'YYYY-MM-DDTHH:MM' string into a future UTC minute instant."""
+    if local_slot:
+        try:
+            naive = datetime.strptime(local_slot.strip(), "%Y-%m-%dT%H:%M")
+        except ValueError:
+            raise ActionError("Pick a valid date and time") from None
+        try:
+            zone = ZoneInfo(user.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ActionError("Invalid time zone") from None
+        target = naive.replace(tzinfo=zone).astimezone(UTC)
+    elif slot is not None:
+        target = (slot.replace(tzinfo=UTC) if slot.tzinfo is None else slot.astimezone(UTC)).replace(second=0, microsecond=0)
+    else:
+        raise ActionError("Pick a date and time")
+    if target <= (now or datetime.now(UTC)):
+        raise ActionError("Pick a future date and time")
+    return target
+
+
+async def act(
+    db: AsyncSession,
+    user: User,
+    post: Post,
+    do: str,
+    text: str | None = None,
+    feedback: str | None = None,
+    x_text: str | None = None,
+    slot: datetime | None = None,
+    local_slot: str | None = None,
+) -> str:
     """One action on a post the caller already loaded for this user (with a row lock). Returns a message, raises ActionError."""
     if post.status == "published" and do not in ("x", "save_x"):
         raise ActionError("Already published")
@@ -144,11 +177,27 @@ async def act(db: AsyncSession, user: User, post: Post, do: str, text: str | Non
     elif do == "image_remove":
         _drop_image(post)
         post.image, msg = None, "Image removed"
+    elif do == "reschedule":
+        target = parse_target_slot(user, slot=slot, local_slot=local_slot)
+        conflict = (
+            await db.execute(select(Post.id).where(Post.user_id == user.id, Post.slot == target, Post.id != post.id).limit(1))
+        ).first()
+        if conflict:
+            raise ActionError("Another post is already scheduled for that date and time")
+        post.slot = target
+        if post.status in ("failed", "missed", "skipped"):
+            post.status = "draft"
+            post.error = None
+        msg = f"Scheduled for {format_slot(target, user.timezone)}"
     elif do == "post_now":
         return await publish(db, user, post)
     else:
         raise ActionError("Unknown action")
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise ActionError("Another post is already scheduled for that date and time") from None
     return msg
 
 

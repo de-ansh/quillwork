@@ -5,7 +5,7 @@ import Notice from "@/components/Notice"
 import StatusChip from "@/components/StatusChip"
 import { Button } from "@/components/ui/button"
 import { Input, Textarea } from "@/components/ui/input"
-import { errorMessage, formatSlot, PLACEHOLDER, type Post, type PostAction } from "@/lib/api"
+import { errorMessage, formatSlot, PLACEHOLDER, toLocalInputValue, type Post, type PostAction } from "@/lib/api"
 import { usePostAction } from "@/lib/queries"
 import { cn } from "@/lib/utils"
 
@@ -22,22 +22,26 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
     const [feedback, setFeedback] = useState("")
     const [xText, setXText] = useState(post.x_text ?? "")
     const [mode, setMode] = useState<"edit" | "preview">("edit")
+    const [rescheduling, setRescheduling] = useState(false)
+    const [scheduleInput, setScheduleInput] = useState(() => toLocalInputValue(post.slot, timeZone))
     const [msg, setMsg] = useState<{ tone: "ok" | "error"; text: string } | null>(null)
     const action = usePostAction(post.id)
     const editable = ["draft", "approved", "failed"].includes(post.status)
+    const canReschedule = post.status !== "published"
     const placeholder = text.match(PLACEHOLDER)?.[0]
     const tooLong = text.length > MAX
     const busy = action.isPending ? action.variables?.action : undefined
 
-    const run = (a: PostAction, extra: { feedback?: string; x_text?: string } = {}) => {
+    const run = (a: PostAction, extra: { feedback?: string; x_text?: string; local_slot?: string } = {}) => {
         setMsg(null)
         action.mutate(
-            { action: a, ...(editable ? { text } : {}), ...extra },
+            { action: a, ...(editable && a !== "reschedule" ? { text } : {}), ...extra },
             {
                 onSuccess: (r) => {
                     setMsg({ tone: r.post.status === "failed" ? "error" : "ok", text: r.message })
                     if (a === "regenerate") setFeedback("")
                     if (a === "x") setXText(r.post.x_text ?? "")
+                    if (a === "reschedule") setRescheduling(false)
                 },
                 onError: (e) => setMsg({ tone: "error", text: errorMessage(e) }),
             },
@@ -60,35 +64,73 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
                     )}
                 </div>
 
-                {editable && (
-                    <div role="group" aria-label="Post view mode" className="inline-flex rounded-lg border bg-background p-0.5">
-                        <button
+                <div className="flex flex-wrap items-center gap-2">
+                    {canReschedule && (
+                        <Button
                             type="button"
-                            onClick={() => setMode("edit")}
-                            aria-pressed={mode === "edit"}
-                            className={cn(
-                                "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                                mode === "edit" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
-                            )}
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                                setScheduleInput(toLocalInputValue(post.slot, timeZone))
+                                setRescheduling((v) => !v)
+                            }}
                         >
-                            <PenLine className="h-3 w-3" aria-hidden /> Edit
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setMode("preview")}
-                            aria-pressed={mode === "preview"}
-                            className={cn(
-                                "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                                mode === "preview" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
-                            )}
-                        >
-                            <Eye className="h-3 w-3" aria-hidden /> LinkedIn preview
-                        </button>
-                    </div>
-                )}
+                            <CalendarClock className="h-3.5 w-3.5" aria-hidden />
+                            {rescheduling ? "Close" : "Change date"}
+                        </Button>
+                    )}
+                    {editable && (
+                        <div role="group" aria-label="Post view mode" className="inline-flex rounded-lg border bg-background p-0.5">
+                            <button
+                                type="button"
+                                onClick={() => setMode("edit")}
+                                aria-pressed={mode === "edit"}
+                                className={cn(
+                                    "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                                    mode === "edit" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                                )}
+                            >
+                                <PenLine className="h-3 w-3" aria-hidden /> Edit
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setMode("preview")}
+                                aria-pressed={mode === "preview"}
+                                className={cn(
+                                    "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                                    mode === "preview" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                                )}
+                            >
+                                <Eye className="h-3 w-3" aria-hidden /> LinkedIn preview
+                            </button>
+                        </div>
+                    )}
+                </div>
             </header>
 
             <div className="space-y-4 p-5">
+                {rescheduling && canReschedule && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-3">
+                        <label htmlFor={`slot-${post.id}`} className="text-xs font-medium text-foreground">
+                            Schedule date & time ({timeZone})
+                        </label>
+                        <Input
+                            id={`slot-${post.id}`}
+                            type="datetime-local"
+                            value={scheduleInput}
+                            onChange={(e) => setScheduleInput(e.target.value)}
+                            className="h-9 w-auto bg-background text-xs"
+                        />
+                        <Button
+                            type="button"
+                            size="sm"
+                            disabled={!!busy || !scheduleInput}
+                            onClick={() => run("reschedule", { local_slot: scheduleInput })}
+                        >
+                            {busy === "reschedule" ? "Saving…" : "Save schedule"}
+                        </Button>
+                    </div>
+                )}
                 {post.error && <Notice tone="error">{post.error}</Notice>}
 
                 {editable && mode === "edit" ? (

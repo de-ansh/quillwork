@@ -150,6 +150,26 @@ async def test_calendar_in_user_timezone(client, ready_user, fake_ai):
     entries = [e for d in cal["days"] for e in d["entries"]]
     assert cal["timezone"] == "Asia/Kolkata" and any(e["post_id"] == pid and e["time"] == "10:30" for e in entries)
     assert any(e["status"] == "open" for e in entries)
+    assert next(e for e in entries if e["post_id"] == pid)["post"]["text"].startswith("Draft")
+
+
+async def test_calendar_week_offset(client, ready_user, db):
+    u = await ready_user()
+    signed_in(client, u)
+    db.add_all([Post(user_id=u.id, slot=datetime.now(UTC) + timedelta(weeks=w), status="draft", text=f"week {w}") for w in (-3, 0, 10)])
+    await db.commit()
+
+    async def week(offset):
+        cal = (await client.get("/api/v1/calendar", params={"weeks": 1, "offset": offset})).json()
+        entries = [e for d in cal["days"] for e in d["entries"]]
+        return cal, [e["post"]["text"] for e in entries if e["post"]], [e for e in entries if e["status"] == "open"]
+    this, texts, _ = await week(0)
+    assert len(this["days"]) == 7 and this["today"] in [d["date"] for d in this["days"]] and texts == ["week 0"]
+    _, texts, opened = await week(-3)
+    assert texts == ["week -3"] and not opened  # no open slots in the past
+    _, texts, opened = await week(10)
+    assert texts == ["week 10"] and len(opened) == 2  # Tue and Fri, beyond the default horizon
+    assert (await client.get("/api/v1/calendar?offset=53")).status_code == 422
 
 
 async def test_users_never_see_or_touch_each_others_data(client, ready_user, fake_ai, published, db):
@@ -227,3 +247,51 @@ async def test_next_draft_status_and_auto_suggest_toggle(client, ready_user):
     await client.delete(f"/api/v1/ideas/{idea_id}", headers=ORIGIN)
     r3 = (await client.get("/api/v1/ideas/next")).json()
     assert r3["source"] == "topic" and r3["preview"] == "APIs" and r3["auto_suggest_ideas"] is False
+
+
+async def test_custom_draft_slot_and_reschedule_override(client, ready_user, fake_ai, published, db):
+    u = await ready_user()
+    signed_in(client, u)
+
+    # Custom date/time in user's local timezone (Asia/Kolkata -> UTC - 5h30m)
+    future_date = (datetime.now(UTC) + timedelta(days=3)).date()
+    custom_local = f"{future_date.isoformat()}T14:15"
+    r_custom = await client.post("/api/v1/ideas/draft", json={"idea": "Custom slot idea", "local_slot": custom_local}, headers=ORIGIN)
+    assert r_custom.status_code == 200
+    custom_post = r_custom.json()
+    assert datetime.fromisoformat(custom_post["slot"]).astimezone(UTC).strftime("%H:%M") == "08:45"  # 14:15 IST
+
+    # Duplicate custom slot is refused
+    dup = await client.post("/api/v1/ideas/draft", json={"idea": "Dup", "local_slot": custom_local}, headers=ORIGIN)
+    assert dup.status_code == 409
+
+    # Past slot is refused
+    assert (await client.post("/api/v1/ideas/draft", json={"idea": "Past", "local_slot": "2020-01-01T10:00"}, headers=ORIGIN)).status_code == 400
+
+    # Default draft still uses next_free_slot (Tue/Fri 10:30 IST = 05:00 UTC)
+    default_post = await draft(client, "Default slot idea")
+    assert datetime.fromisoformat(default_post["slot"]).astimezone(UTC).strftime("%H:%M") == "05:00"
+
+    # Reschedule default_post onto a different custom day/time; collision with custom_post fails
+    assert (await act(client, default_post["id"], "reschedule", local_slot=custom_local)).status_code == 400
+    new_date = (datetime.now(UTC) + timedelta(days=5)).date()
+    new_local = f"{new_date.isoformat()}T19:45"
+    res = await act(client, default_post["id"], "reschedule", local_slot=new_local)
+    assert res.status_code == 200 and "19:45" in res.json()["message"]
+
+    # Calendar reflects the custom date/time override
+    cal = (await client.get("/api/v1/calendar")).json()
+    day_entry = next(d for d in cal["days"] if d["date"] == new_date.isoformat())
+    assert any(e["post_id"] == default_post["id"] and e["time"] == "19:45" for e in day_entry["entries"])
+
+    # Missed post can be rescued by rescheduling -> becomes draft again
+    missed = Post(user_id=u.id, slot=datetime.now(UTC) - timedelta(hours=2), status="missed", text="Missed post")
+    db.add(missed)
+    await db.commit()
+    rescue_local = f"{(datetime.now(UTC) + timedelta(days=6)).date().isoformat()}T11:00"
+    rescued = await act(client, missed.id, "reschedule", local_slot=rescue_local)
+    assert rescued.status_code == 200 and rescued.json()["post"]["status"] == "draft"
+
+    # Published post cannot be rescheduled
+    await act(client, default_post["id"], "post_now")
+    assert (await act(client, default_post["id"], "reschedule", local_slot=rescue_local)).status_code == 400
