@@ -64,11 +64,21 @@ export function usePosts(view: "todo" | "history") {
 export function usePostAction(id: number) {
     const qc = useQueryClient()
     return useMutation({
-        mutationFn: async ({ action, ...body }: { action: PostAction; text?: string; feedback?: string; x_text?: string }) =>
-            (await api.post<{ message: string; post: Post }>(`/posts/${id}/${action}`, body)).data,
+        mutationFn: async ({
+            action,
+            ...body
+        }: {
+            action: PostAction
+            text?: string
+            feedback?: string
+            x_text?: string
+            slot?: string
+            local_slot?: string
+        }) => (await api.post<{ message: string; post: Post }>(`/posts/${id}/${action}`, body)).data,
         onSettled: () => {
             qc.invalidateQueries({ queryKey: ["posts"] })
             qc.invalidateQueries({ queryKey: ["calendar"] })
+            qc.invalidateQueries({ queryKey: ["ideas", "next"] })
         },
     })
 }

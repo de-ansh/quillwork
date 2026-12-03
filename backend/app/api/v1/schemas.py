@@ -35,3 +35,5 @@ class ActionIn(BaseModel):
     text: str | None = Field(None, max_length=20_000)  # a size guard only; the 3000-character rule (with its message) is in services/posts.py
     feedback: str | None = Field(None, max_length=500)
     x_text: str | None = Field(None, max_length=280)
+    slot: datetime | None = None
+    local_slot: str | None = Field(None, max_length=32)

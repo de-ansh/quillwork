@@ -70,7 +70,7 @@ export type Post = {
     linkedin_url: string | null
     published_at: string | null
 }
-export type PostAction = "approve" | "save" | "skip" | "regenerate" | "post_now" | "x" | "save_x" | "image" | "image_remove"
+export type PostAction = "approve" | "save" | "skip" | "regenerate" | "post_now" | "x" | "save_x" | "image" | "image_remove" | "reschedule"
 export type Idea = { id: number; text: string; created_at: string }
 export type NextDraft = {
     ready: boolean
@@ -94,4 +94,20 @@ export const PLACEHOLDER = /\[[^\]\n]{1,40}\]/
 export function formatSlot(iso: string | null, timeZone: string): string {
     if (!iso) return "Unscheduled"
     return new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso))
+}
+
+/** Format an ISO instant as YYYY-MM-DDTHH:mm in the given time zone for datetime-local inputs. */
+export function toLocalInputValue(iso: string | null, timeZone: string): string {
+    if (!iso) return ""
+    const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+    }).formatToParts(new Date(iso))
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ""
+    return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`
 }

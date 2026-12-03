@@ -1,25 +1,33 @@
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { BookmarkPlus, PenLine, Sparkles } from "lucide-react"
+import { BookmarkPlus, CalendarClock, PenLine, Sparkles } from "lucide-react"
 import Notice from "@/components/Notice"
 import { Button } from "@/components/ui/button"
-import { Textarea } from "@/components/ui/input"
+import { Input, Textarea } from "@/components/ui/input"
 import { api, errorMessage, type Post } from "@/lib/api"
 
-/** Write a draft now, queue ideas for later slots, or ask Gemini for ideas. */
+/** Write a draft now (default next slot or custom date/time), queue ideas, or ask Gemini for ideas. */
 export default function IdeaComposer() {
     const qc = useQueryClient()
     const [idea, setIdea] = useState("")
+    const [customSlot, setCustomSlot] = useState("")
     const [suggestions, setSuggestions] = useState<string[]>([])
     const [msg, setMsg] = useState<{ tone: "ok" | "error"; text: string } | null>(null)
     const refresh = () => ["posts", "ideas", "calendar"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
     const fail = (e: unknown) => setMsg({ tone: "error", text: errorMessage(e) })
 
     const draft = useMutation({
-        mutationFn: async (text: string) => (await api.post<Post>("/ideas/draft", { idea: text })).data,
+        mutationFn: async (text: string) =>
+            (await api.post<Post>("/ideas/draft", { idea: text, ...(customSlot ? { local_slot: customSlot } : {}) })).data,
         onSuccess: (_, text) => {
-            setMsg({ tone: "ok", text: "Draft written and added to your Review queue." })
+            setMsg({
+                tone: "ok",
+                text: customSlot
+                    ? "Draft written and scheduled for your chosen date & time."
+                    : "Draft written and added to your Review queue.",
+            })
             if (text === idea.trim()) setIdea("")
+            setCustomSlot("")
             setSuggestions((s) => s.filter((x) => x !== text))
             refresh()
         },
@@ -56,9 +64,30 @@ export default function IdeaComposer() {
                 className="bg-background"
             />
             <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="composer-slot" className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                    <CalendarClock className="h-3.5 w-3.5" aria-hidden />
+                    <span>Schedule override:</span>
+                </label>
+                <Input
+                    id="composer-slot"
+                    type="datetime-local"
+                    value={customSlot}
+                    onChange={(e) => setCustomSlot(e.target.value)}
+                    aria-label="Optional custom date and time"
+                    className="h-9 w-auto bg-background text-xs"
+                />
+                {customSlot ? (
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setCustomSlot("")}>
+                        Use default slot
+                    </Button>
+                ) : (
+                    <span className="text-xs text-muted-foreground">Default: next open schedule slot</span>
+                )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
                 <Button disabled={busy || !idea.trim()} onClick={() => draft.mutate(idea.trim())}>
                     <PenLine className="h-3.5 w-3.5" aria-hidden />
-                    {draft.isPending ? "Writing…" : "Write draft"}
+                    {draft.isPending ? "Writing…" : customSlot ? "Write & schedule" : "Write draft"}
                 </Button>
                 <Button variant="outline" disabled={busy || !idea.trim()} onClick={() => queue.mutate(idea)}>
                     <BookmarkPlus className="h-3.5 w-3.5" aria-hidden />
