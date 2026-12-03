@@ -2,59 +2,79 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Quillwork palette: navy ink and gold from the logo, warm paper background. Light and dark follow the OS. */
+/* Quillwork Enterprise Design Tokens: crisp alabaster & obsidian navy surfaces, deep navy ink, warm gold brand accent. */
 @layer base {
   :root {
-    --background: 45 20% 95%;
-    --foreground: 225 30% 15%;
+    --background: 210 25% 97.5%;
+    --foreground: 222 40% 12%;
     --card: 0 0% 100%;
-    --card-foreground: 225 30% 15%;
+    --card-foreground: 222 40% 12%;
     --popover: 0 0% 100%;
-    --popover-foreground: 225 30% 15%;
-    --primary: 222 44% 20%;
+    --popover-foreground: 222 40% 12%;
+    --primary: 222 48% 18%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 45 15% 91%;
-    --secondary-foreground: 225 30% 15%;
-    --muted: 45 15% 91%;
-    --muted-foreground: 224 11% 44%;
-    --accent: 45 15% 91%;
-    --accent-foreground: 225 30% 15%;
-    --destructive: 0 55% 50%;
+    --secondary: 214 20% 94%;
+    --secondary-foreground: 222 40% 14%;
+    --muted: 214 20% 94%;
+    --muted-foreground: 215 16% 44%;
+    --accent: 214 24% 94%;
+    --accent-foreground: 222 40% 14%;
+    --destructive: 0 65% 48%;
     --destructive-foreground: 0 0% 100%;
-    --border: 45 13% 87%;
-    --input: 45 13% 87%;
-    --ring: 38 83% 43%;
-    --gold: 38 83% 43%;
-    --success: 154 63% 33%;
-    --info: 218 58% 44%;
-    --radius: 0.75rem;
+    --border: 214 20% 89%;
+    --input: 214 20% 87%;
+    --ring: 38 88% 46%;
+    --gold: 38 88% 46%;
+    --success: 155 64% 34%;
+    --info: 217 75% 48%;
+    --radius: 0.625rem;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --background: 223 32% 9%;
-      --foreground: 222 30% 93%;
-      --card: 222 33% 14%;
-      --card-foreground: 222 30% 93%;
-      --popover: 222 33% 14%;
-      --popover-foreground: 222 30% 93%;
-      --primary: 225 40% 93%;
-      --primary-foreground: 222 44% 12%;
-      --secondary: 223 29% 22%;
-      --secondary-foreground: 222 30% 93%;
-      --muted: 223 29% 22%;
-      --muted-foreground: 222 13% 66%;
-      --accent: 223 29% 22%;
-      --accent-foreground: 222 30% 93%;
-      --destructive: 0 80% 70%;
-      --destructive-foreground: 222 44% 12%;
-      --border: 223 29% 22%;
-      --input: 223 29% 22%;
-      --ring: 39 89% 60%;
-      --gold: 39 89% 60%;
-      --success: 152 49% 53%;
-      --info: 220 100% 74%;
-    }
+
+  .dark {
+    --background: 222 36% 7%;
+    --foreground: 214 32% 94%;
+    --card: 222 32% 11%;
+    --card-foreground: 214 32% 94%;
+    --popover: 222 32% 11%;
+    --popover-foreground: 214 32% 94%;
+    --primary: 214 40% 94%;
+    --primary-foreground: 222 45% 11%;
+    --secondary: 222 25% 17%;
+    --secondary-foreground: 214 32% 92%;
+    --muted: 222 25% 17%;
+    --muted-foreground: 215 16% 64%;
+    --accent: 222 25% 17%;
+    --accent-foreground: 214 32% 94%;
+    --destructive: 0 72% 62%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 222 22% 19%;
+    --input: 222 22% 21%;
+    --ring: 39 90% 58%;
+    --gold: 39 90% 58%;
+    --success: 152 55% 52%;
+    --info: 217 90% 68%;
   }
-  * { @apply border-border; }
-  body { @apply bg-background text-foreground antialiased; }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased selection:bg-gold/20 selection:text-foreground;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+}
+
+.enterprise-grid-bg {
+  background-image: linear-gradient(to right, rgb(255 255 255 / 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.05) 1px, transparent 1px);
+  background-size: 32px 32px;
 }

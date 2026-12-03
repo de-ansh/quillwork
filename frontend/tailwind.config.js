@@ -1,7 +1,7 @@
 /** @type {import('tailwindcss').Config} */
 import animate from "tailwindcss-animate"
 export default {
-  darkMode: ["media"],
+  darkMode: ["class"],
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
@@ -23,7 +23,13 @@ export default {
         info: "hsl(var(--info))",
       },
       borderRadius: { lg: "var(--radius)", md: "calc(var(--radius) - 2px)", sm: "calc(var(--radius) - 4px)" },
-      fontFamily: { sans: ["ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "sans-serif"] },
+      fontFamily: {
+        sans: ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "sans-serif"],
+      },
+      boxShadow: {
+        subtle: "0 1px 2px 0 rgb(15 23 42 / 0.04)",
+        elevated: "0 10px 30px -10px rgb(15 23 42 / 0.12), 0 1px 3px 0 rgb(15 23 42 / 0.05)",
+      },
     },
   },
   plugins: [animate],
