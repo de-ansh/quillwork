@@ -10,6 +10,7 @@ from app.core.database import get_db
 from app.core.deps import current_user
 from app.core.security import same_origin
 from app.models import Post, Profile, User
+from app.services.resume import extract_profile_from_resume
 from app.services.schedule import DAYS, check_schedule, upcoming_slots
 
 router = APIRouter(tags=["profile"])
@@ -56,6 +57,29 @@ async def put_profile(body: ProfileIO, user: User = Depends(current_user), db: A
         setattr(p, k, getattr(body, k))
     await db.commit()
     return body
+
+
+class ResumeIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    content_base64: str = Field(min_length=1, max_length=7_500_000)
+
+
+class ResumeProfileOut(BaseModel):
+    about: str
+    voice: str
+    audience: str
+    formatting: str
+    hashtags: str
+    avoid: str
+    topics: list[str]
+
+
+@router.post("/profile/from-resume", dependencies=[Depends(same_origin)], response_model=ResumeProfileOut)
+async def profile_from_resume(body: ResumeIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    profile = await db.get(Profile, user.id)
+    model = profile.model if profile else "gemini-3.8-flash"
+    extracted = await extract_profile_from_resume(user, model, body.filename, body.content_base64)
+    return ResumeProfileOut(**extracted)
 
 
 @router.get("/calendar")
