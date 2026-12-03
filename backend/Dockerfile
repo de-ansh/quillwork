@@ -11,7 +11,9 @@ COPY alembic.ini ./
 RUN uv sync --frozen --no-dev
 
 FROM python:3.13-slim
-RUN useradd --create-home --uid 1000 quill && mkdir -p /data && chown quill /data
+# tzdata provides IANA zoneinfo (e.g. Asia/Calcutta, America/New_York) missing from slim images
+RUN apt-get update && apt-get install -y --no-install-recommends tzdata && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1000 quill && mkdir -p /data && chown quill /data
 WORKDIR /app
 COPY --from=build --chown=quill /app /app
 USER quill
