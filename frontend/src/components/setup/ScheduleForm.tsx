@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react"
 import Notice from "@/components/Notice"
+import TimeZonePicker from "@/components/setup/TimeZonePicker"
 import { Button } from "@/components/ui/button"
 import { Field, Input } from "@/components/ui/input"
 import { DAYS, errorMessage, type Me, type Profile } from "@/lib/api"
@@ -53,10 +54,7 @@ export default function ScheduleForm({ me, profile, onSaved, submitLabel = "Save
                 </Field>
             </div>
             <Field id="zone" label="Time zone" hint={zone === browserZone ? "this device's zone" : undefined}>
-                <select id="zone" value={zone} onChange={(e) => setZone(e.target.value)}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    {zones.map((z) => <option key={z} value={z}>{z}</option>)}
-                </select>
+                <TimeZonePicker id="zone" value={zone} zones={zones} onChange={setZone} />
             </Field>
             <label className="flex items-start gap-2.5 rounded-lg border bg-background p-3 text-sm">
                 <input
