@@ -10,7 +10,6 @@ os.environ.update({
     "SECRET_KEY": "test-secret", "ENCRYPTION_KEY": Fernet.generate_key().decode(), "PUBLIC_URL": "http://localhost:5173",
     "LINKEDIN_CLIENT_ID": "li-id", "LINKEDIN_CLIENT_SECRET": "li-secret",
     "GOOGLE_CLIENT_ID": "g-id.apps.googleusercontent.com", "GOOGLE_CLIENT_SECRET": "g-secret",
-    "DEFAULT_GEMINI_API_KEY": "",
     "SCHEDULER_ENABLED": "false",
 })
 

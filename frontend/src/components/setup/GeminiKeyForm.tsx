@@ -17,7 +17,7 @@ export default function GeminiKeyForm({ me, onSaved }: { me: Me; onSaved?: () =>
     })
     const remove = useMutation({
         mutationFn: () => api.delete("/account/gemini-key"),
-        onSuccess: () => done(me.has_shared_gemini_key ? "Key removed. Falling back to the shared server key." : "Key removed. Drafting stops until you add one."),
+        onSuccess: () => done("Key removed. Drafting stops until you add one."),
         onError: (e) => setMsg({ tone: "error", text: errorMessage(e) }),
     })
     return (
@@ -27,9 +27,6 @@ export default function GeminiKeyForm({ me, onSaved }: { me: Me; onSaved?: () =>
                 <a className="underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">aistudio.google.com/apikey</a>.
             </p>
             {me.has_gemini_key && <p className="text-sm">Current key ends in <b className="font-mono">…{me.gemini_key_hint}</b>.</p>}
-            {!me.has_gemini_key && me.has_shared_gemini_key && (
-                <p className="text-sm text-muted-foreground">Using the shared server Gemini key. Add your own key below if you want to override it.</p>
-            )}
             <Field id="gemini-key" label={me.has_gemini_key ? "Replace key" : "Gemini API key"}>
                 <Input id="gemini-key" type="password" autoComplete="off" spellCheck={false} placeholder="AIza…"
                     value={key} onChange={(e) => setKey(e.target.value)} minLength={20} required />

@@ -15,7 +15,6 @@ class Settings(BaseSettings):
     encryption_key: str  # Fernet key for LinkedIn tokens and Gemini keys: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
     session_days: int = 30
     data_dir: str = "data"  # generated images live in <data_dir>/images/<user id>/
-    default_gemini_api_key: str = ""  # optional server-wide fallback when a user hasn't set their own Gemini key
     scheduler_enabled: bool = True
     scheduler_interval_seconds: int = Field(60, ge=1)
 

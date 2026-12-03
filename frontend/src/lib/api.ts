@@ -20,7 +20,6 @@ export type Me = {
     name: string
     timezone: string
     has_gemini_key: boolean
-    has_shared_gemini_key: boolean
     gemini_key_hint: string | null
     linkedin_connected: boolean
     linkedin_name: string | null

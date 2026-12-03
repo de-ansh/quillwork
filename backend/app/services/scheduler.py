@@ -10,7 +10,6 @@ from sqlalchemy import select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.core.config import get_settings
 from app.core.database import SessionLocal, engine
 from app.models import Idea, Post, Profile, User
 from app.services import ai, posts, slack
@@ -54,7 +53,7 @@ async def _draft_for_user(session_factory: async_sessionmaker[AsyncSession], use
         try:
             user = await db.get(User, user_id)
             profile = await db.get(Profile, user_id)
-            if not user or not profile or not ai.has_key(user) or not profile.days or not profile.times:
+            if not user or not profile or not user.gemini_key_enc or not profile.days or not profile.times:
                 return 0
             if err := check_schedule(profile.days, profile.times, profile.draft_hours_ahead):
                 logger.warning("Skipping invalid schedule for user_id=%s: %s", user_id, err)
@@ -100,12 +99,17 @@ async def _draft_for_user(session_factory: async_sessionmaker[AsyncSession], use
 
 
 async def _draft_upcoming(session_factory: async_sessionmaker[AsyncSession], now: datetime) -> int:
-    has_shared = bool(get_settings().default_gemini_api_key.strip())
     async with session_factory() as db:
-        q = select(User.id).join(Profile, Profile.user_id == User.id)
-        if not has_shared:
-            q = q.where(User.gemini_key_enc.is_not(None))
-        user_ids = list((await db.execute(q.order_by(User.id))).scalars())
+        user_ids = list(
+            (
+                await db.execute(
+                    select(User.id)
+                    .join(Profile, Profile.user_id == User.id)
+                    .where(User.gemini_key_enc.is_not(None))
+                    .order_by(User.id)
+                )
+            ).scalars()
+        )
     drafted = 0
     for user_id in user_ids:
         drafted += await _draft_for_user(session_factory, user_id, now)

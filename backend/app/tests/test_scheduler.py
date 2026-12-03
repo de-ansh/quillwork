@@ -330,14 +330,3 @@ async def test_run_forever_survives_tick_error_and_exits_on_cancel(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         await task
     assert calls >= 2
-
-
-async def test_scheduler_uses_shared_gemini_key_fallback(db, make_ready_user, fake_ai, monkeypatch):
-    monkeypatch.setattr(get_settings(), "default_gemini_api_key", "AIza-shared-server-key")
-    now = datetime(2026, 12, 1, 1, 0, tzinfo=UTC)
-    user = await make_ready_user("Friend", timezone="Asia/Kolkata", gemini=False)
-
-    res = await scheduler.tick(now=now)
-    assert res == scheduler.TickResult(drafted=1)
-    drafted = (await db.execute(select(Post).where(Post.user_id == user.id))).scalar_one()
-    assert drafted.text == f"Draft #1 for user {user.id}"

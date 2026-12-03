@@ -42,7 +42,7 @@ export function useUpdateAccount() {
 export function missingSetup(me: Me, p: Profile | undefined) {
     return {
         linkedin: !me.linkedin_connected,
-        gemini: !me.has_gemini_key && !me.has_shared_gemini_key,
+        gemini: !me.has_gemini_key,
         profile: !p || p.topics.length === 0 || !p.about.trim(),
         schedule: !p || p.days.length === 0 || p.times.length === 0,
     }
