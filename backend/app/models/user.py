@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, func, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -57,6 +57,7 @@ class Profile(Base):
     days: Mapped[list] = mapped_column(JSON, default=list)  # ["Tue", "Fri"]
     times: Mapped[list] = mapped_column(JSON, default=list)  # ["10:30"], user's local time
     draft_hours_ahead: Mapped[int] = mapped_column(Integer, default=24)
+    auto_suggest_ideas: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     model: Mapped[str] = mapped_column(String(100), default="gemini-3.8-flash")
     image_model: Mapped[str] = mapped_column(String(100), default="gemini-3.1-flash-image")
 

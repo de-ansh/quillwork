@@ -14,6 +14,7 @@ export default function ScheduleForm({ me, profile, onSaved, submitLabel = "Save
     const [days, setDays] = useState<string[]>(profile.days)
     const [times, setTimes] = useState(profile.times.join(", "))
     const [ahead, setAhead] = useState(profile.draft_hours_ahead)
+    const [autoSuggest, setAutoSuggest] = useState(profile.auto_suggest_ideas)
     const [zone, setZone] = useState(me.timezone === "UTC" && !profile.days.length ? browserZone : me.timezone)
     const [msg, setMsg] = useState<{ tone: "ok" | "error"; text: string } | null>(null)
     const saveProfile = useSaveProfile()
@@ -24,7 +25,7 @@ export default function ScheduleForm({ me, profile, onSaved, submitLabel = "Save
         e.preventDefault()
         try {
             await saveAccount.mutateAsync({ timezone: zone })
-            await saveProfile.mutateAsync({ ...profile, days, times: times.split(",").map((t) => t.trim()).filter(Boolean), draft_hours_ahead: ahead })
+            await saveProfile.mutateAsync({ ...profile, days, times: times.split(",").map((t) => t.trim()).filter(Boolean), draft_hours_ahead: ahead, auto_suggest_ideas: autoSuggest })
             setMsg({ tone: "ok", text: "Schedule saved" })
             onSaved?.()
         } catch (err) {
@@ -57,6 +58,20 @@ export default function ScheduleForm({ me, profile, onSaved, submitLabel = "Save
                     {zones.map((z) => <option key={z} value={z}>{z}</option>)}
                 </select>
             </Field>
+            <label className="flex items-start gap-2.5 rounded-lg border bg-background p-3 text-sm">
+                <input
+                    type="checkbox"
+                    checked={autoSuggest}
+                    onChange={(e) => setAutoSuggest(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-input accent-primary"
+                />
+                <span className="space-y-0.5">
+                    <span className="block font-medium text-foreground">Auto-replenish idea queue</span>
+                    <span className="block text-xs text-muted-foreground">
+                        When your idea queue is empty, automatically ask Gemini for 5 new post ideas from your profile and topics.
+                    </span>
+                </span>
+            </label>
             <Button type="submit" disabled={busy || days.length === 0}>{busy ? "Saving…" : submitLabel}</Button>
             {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
         </form>

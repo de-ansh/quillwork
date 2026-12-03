@@ -107,7 +107,7 @@ async def test_draft_consumes_queued_idea_then_rotates_topics(db, make_ready_use
     user = await make_ready_user(
         "Ann",
         timezone="Asia/Kolkata",
-        profile_overrides={"days": ["Tue", "Wed"], "times": ["10:30"], "draft_hours_ahead": 48},
+        profile_overrides={"days": ["Tue", "Wed"], "times": ["10:30"], "draft_hours_ahead": 48, "auto_suggest_ideas": False},
     )
     db.add(Idea(user_id=user.id, text="First queued idea"))
     await db.commit()
@@ -330,3 +330,34 @@ async def test_run_forever_survives_tick_error_and_exits_on_cancel(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         await task
     assert calls >= 2
+
+
+async def test_scheduler_auto_replenishes_ideas_when_queue_empty(db, make_ready_user, monkeypatch):
+    now = datetime(2026, 12, 1, 1, 0, tzinfo=UTC)  # Tue 06:30 IST
+    user = await make_ready_user(
+        "Ann",
+        timezone="Asia/Kolkata",
+        profile_overrides={"days": ["Tue"], "times": ["10:30"], "auto_suggest_ideas": True},
+    )
+    suggest_calls = []
+
+    async def fake_generate(u, model, system, prompt):
+        if "Suggest 5 ideas" in prompt:
+            suggest_calls.append(u.id)
+            return "1. Idea alpha\n2. Idea beta\n3. Idea gamma"
+        return f"Draft from {prompt}"
+
+    monkeypatch.setattr(ai, "generate", fake_generate)
+
+    res = await scheduler.tick(now=now)
+    assert res == scheduler.TickResult(drafted=1)
+    assert suggest_calls == [user.id]
+
+    post = (await db.execute(select(Post).where(Post.user_id == user.id))).scalar_one()
+    assert post.idea == "Idea alpha"
+    remaining = list((await db.execute(select(Idea.text).where(Idea.user_id == user.id).order_by(Idea.id))).scalars())
+    assert remaining == ["Idea beta", "Idea gamma"]
+
+    # Subsequent tick does not replenish again while ideas remain queued
+    assert await scheduler.tick(now=now) == scheduler.TickResult()
+    assert suggest_calls == [user.id]

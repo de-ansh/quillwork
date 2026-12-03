@@ -195,3 +195,35 @@ async def test_writes_need_origin(client, ready_user, fake_ai):
     pid = (await draft(client))["id"]
     assert (await client.post(f"/api/v1/posts/{pid}/skip")).status_code == 403
     assert (await client.post("/api/v1/ideas", json={"text": "x"})).status_code == 403
+
+
+async def test_next_draft_status_and_auto_suggest_toggle(client, ready_user):
+    # User missing Gemini and LinkedIn gets blockers + warnings
+    blocked_user = await ready_user("Blocked", gemini=False, connected=False)
+    signed_in(client, blocked_user)
+    nxt = (await client.get("/api/v1/ideas/next")).json()
+    assert not nxt["ready"]
+    assert "Missing Gemini API key" in nxt["blockers"]
+    assert "LinkedIn not connected" in nxt["warnings"]
+    assert nxt["source"] == "auto_suggest" and nxt["preview"] == "APIs"
+
+    # Ready user: shows auto_suggest -> queued idea -> topic when auto_suggest toggled off
+    client.cookies.clear()
+    ready = await ready_user("Ready", gemini=True, connected=True)
+    signed_in(client, ready)
+    r1 = (await client.get("/api/v1/ideas/next")).json()
+    assert r1["ready"] and r1["blockers"] == [] and r1["warnings"] == []
+    assert r1["source"] == "auto_suggest" and r1["next_slot"] is not None and r1["draft_at"] is not None
+
+    await client.post("/api/v1/ideas", json={"text": "Queued first"}, headers=ORIGIN)
+    r2 = (await client.get("/api/v1/ideas/next")).json()
+    assert r2["source"] == "idea" and r2["preview"] == "Queued first" and r2["queued_ideas"] == 1
+
+    # Disable auto_suggest_ideas and clear queue -> topic source
+    prof = (await client.get("/api/v1/profile")).json()
+    put_res = await client.put("/api/v1/profile", json={**prof, "auto_suggest_ideas": False}, headers=ORIGIN)
+    assert put_res.status_code == 200 and put_res.json()["auto_suggest_ideas"] is False
+    idea_id = (await client.get("/api/v1/ideas")).json()[0]["id"]
+    await client.delete(f"/api/v1/ideas/{idea_id}", headers=ORIGIN)
+    r3 = (await client.get("/api/v1/ideas/next")).json()
+    assert r3["source"] == "topic" and r3["preview"] == "APIs" and r3["auto_suggest_ideas"] is False

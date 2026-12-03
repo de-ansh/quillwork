@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AxiosError } from "axios"
-import { api, type Idea, type Me, type Post, type PostAction, type Profile } from "@/lib/api"
+import { api, type Idea, type Me, type NextDraft, type Post, type PostAction, type Profile } from "@/lib/api"
 
 export function useMe() {
     return useQuery({
@@ -26,7 +26,11 @@ export function useSaveProfile() {
     const qc = useQueryClient()
     return useMutation({
         mutationFn: async (p: Profile) => (await api.put<Profile>("/profile", p)).data,
-        onSuccess: (p) => qc.setQueryData(["profile"], p),
+        onSuccess: (p) => {
+            qc.setQueryData(["profile"], p)
+            qc.invalidateQueries({ queryKey: ["ideas", "next"] })
+            qc.invalidateQueries({ queryKey: ["calendar"] })
+        },
     })
 }
 
@@ -34,7 +38,11 @@ export function useUpdateAccount() {
     const qc = useQueryClient()
     return useMutation({
         mutationFn: async (body: { timezone?: string; name?: string }) => (await api.patch<Me>("/account", body)).data,
-        onSuccess: (me) => qc.setQueryData(["me"], me),
+        onSuccess: (me) => {
+            qc.setQueryData(["me"], me)
+            qc.invalidateQueries({ queryKey: ["ideas", "next"] })
+            qc.invalidateQueries({ queryKey: ["calendar"] })
+        },
     })
 }
 
@@ -67,4 +75,8 @@ export function usePostAction(id: number) {
 
 export function useIdeas() {
     return useQuery({ queryKey: ["ideas"], queryFn: async () => (await api.get<Idea[]>("/ideas")).data })
+}
+
+export function useNextDraft() {
+    return useQuery({ queryKey: ["ideas", "next"], queryFn: async () => (await api.get<NextDraft>("/ideas/next")).data })
 }

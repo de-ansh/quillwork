@@ -20,11 +20,26 @@ def _client(user: User) -> genai.Client:
     return genai.Client(api_key=decrypt(user.gemini_key_enc))
 
 
-async def generate(user: User, model: str, system: str, prompt: str) -> str:
+async def generate(
+    user: User,
+    model: str,
+    system: str,
+    prompt: str,
+    *,
+    attachment: tuple[bytes, str] | None = None,
+    json_output: bool = False,
+) -> str:
     client = _client(user)  # held for the whole call: a client collected mid-request closes its connection pool
+    contents: str | list = prompt
+    if attachment is not None:
+        raw, mime = attachment
+        contents = [prompt, types.Part.from_bytes(data=raw, mime_type=mime)]
+    cfg = types.GenerateContentConfig(
+        system_instruction=system,
+        **({"response_mime_type": "application/json"} if json_output else {}),
+    )
     try:
-        r = await client.aio.models.generate_content(model=model, contents=prompt,
-                                                     config=types.GenerateContentConfig(system_instruction=system))
+        r = await client.aio.models.generate_content(model=model, contents=contents, config=cfg)
     except errors.APIError as e:
         raise AIError(f"Gemini: {e.message or e}"[:300]) from None
     text = (r.text or "").strip()

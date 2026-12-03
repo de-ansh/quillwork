@@ -66,3 +66,52 @@ def test_cli_main_returns_nonzero_on_error(monkeypatch, capsys):
     monkeypatch.setattr(cli.getpass, "getpass", lambda _prompt="": "AIza-valid-length-key-1234")
     assert cli.main(["set-gemini-key", "--user-id", "999"]) == 1
     assert "User not found" in capsys.readouterr().err
+
+
+async def test_cli_check_scheduler(make_user, db):
+    from app.core.security import encrypt
+    from app.models import Profile
+
+    ann = await make_user(name="Ann", email="ann@example.com")
+    bob = await make_user(name="Bob", email="bob@example.com")
+    bob.gemini_key_enc = encrypt("AIza-bob-secret-key-5678")
+    prof = await db.get(Profile, bob.id)
+    prof.topics = ["APIs"]
+    prof.days = ["Tue"]
+    prof.times = ["10:30"]
+    await db.commit()
+
+    rows = await cli.check_scheduler()
+    by_id = {r["user_id"]: r for r in rows}
+    assert not by_id[ann.id]["ready"] and "Missing Gemini API key" in by_id[ann.id]["blockers"]
+    assert by_id[bob.id]["ready"] and by_id[bob.id]["source"] == "auto_suggest" and by_id[bob.id]["next_slot"] is not None
+
+    one = await cli.check_scheduler(email="BOB@example.com")
+    assert len(one) == 1 and one[0]["user_id"] == bob.id
+
+    with pytest.raises(LookupError, match="User not found"):
+        await cli.check_scheduler(email="nobody@example.com")
+
+
+def test_cli_main_check_scheduler_output(monkeypatch, capsys):
+    async def fake_check(*, email=None, user_id=None):
+        return [
+            {
+                "user_id": 1,
+                "email": "a@example.com",
+                "timezone": "UTC",
+                "ready": True,
+                "blockers": [],
+                "warnings": ["LinkedIn not connected"],
+                "next_slot": None,
+                "draft_at": None,
+                "source": "auto_suggest",
+                "preview": "APIs",
+                "queued_ideas": 0,
+            }
+        ]
+
+    monkeypatch.setattr(cli, "check_scheduler", fake_check)
+    assert cli.main(["check-scheduler"]) == 0
+    out = capsys.readouterr().out
+    assert "[READY]" in out and "LinkedIn not connected" in out
