@@ -9,12 +9,23 @@ from app.api.v1.schemas import PostOut
 from app.core.database import get_db
 from app.core.deps import current_user
 from app.core.security import same_origin
-from app.models import Feedback, Idea, Post, Profile, User
-from app.services import ai
+from app.models import Feedback, Idea, User
 from app.services import posts as svc
-from app.services.writing import parse_ideas, suggest_prompt
 
 router = APIRouter(tags=["ideas"])
+
+
+class NextDraftOut(BaseModel):
+    ready: bool
+    blockers: list[str]
+    warnings: list[str]
+    next_slot: datetime | None
+    draft_at: datetime | None
+    source: str
+    preview: str | None
+    queued_ideas: int
+    auto_suggest_ideas: bool
+    draft_hours_ahead: int
 
 
 class IdeaOut(BaseModel):
@@ -29,6 +40,11 @@ class IdeasIn(BaseModel):
 
 class DraftIn(BaseModel):
     idea: str = Field(min_length=1, max_length=2000)
+
+
+@router.get("/ideas/next", response_model=NextDraftOut)
+async def next_draft(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    return NextDraftOut(**await svc.next_draft_status(db, user))
 
 
 @router.get("/ideas", response_model=list[IdeaOut])
@@ -62,12 +78,7 @@ async def draft_now(body: DraftIn, user: User = Depends(current_user), db: Async
 
 @router.post("/ideas/suggest", dependencies=[Depends(same_origin)])
 async def suggest(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    profile = await db.get(Profile, user.id)
-    recent = [t[:200] for t in (await db.execute(select(Post.text).where(Post.user_id == user.id, Post.text.is_not(None))
-                                                 .order_by(Post.id.desc()).limit(10))).scalars()]
-    queued = list((await db.execute(select(Idea.text).where(Idea.user_id == user.id))).scalars())
-    system, prompt = suggest_prompt(svc.profile_dict(profile), recent, queued)
-    return {"ideas": parse_ideas(await ai.generate(user, profile.model, system, prompt))}
+    return {"ideas": await svc.suggest_ideas(db, user)}
 
 
 @router.get("/feedback")

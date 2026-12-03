@@ -1,15 +1,17 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Lightbulb, Trash2 } from "lucide-react"
 import IdeaComposer from "@/components/IdeaComposer"
+import NextDraftCard from "@/components/NextDraftCard"
 import PageHeader from "@/components/PageHeader"
 import Panel, { PanelSkeleton } from "@/components/Panel"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { api } from "@/lib/api"
-import { useIdeas } from "@/lib/queries"
+import { useIdeas, useMe } from "@/lib/queries"
 
 export default function Ideas() {
     const qc = useQueryClient()
+    const { data: me } = useMe()
     const { data, isLoading } = useIdeas()
     const remove = useMutation({
         mutationFn: (id: number) => api.delete(`/ideas/${id}`),
@@ -31,7 +33,8 @@ export default function Ideas() {
                     </Panel>
                 </div>
 
-                <div className="lg:col-span-7">
+                <div className="space-y-6 lg:col-span-7">
+                    {me && <NextDraftCard timeZone={me.timezone} />}
                     <Panel
                         id="queue"
                         title="Up next queue"

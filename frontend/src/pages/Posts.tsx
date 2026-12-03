@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react"
 import { Link, useLocation } from "react-router-dom"
 import { AlertTriangle, CalendarDays, CheckCircle2, Clock3, Search, Send } from "lucide-react"
 import IdeaComposer from "@/components/IdeaComposer"
+import NextDraftCard from "@/components/NextDraftCard"
 import PageHeader from "@/components/PageHeader"
 import Panel, { PanelMessage, PanelSkeleton } from "@/components/Panel"
 import PostCard from "@/components/PostCard"
@@ -96,6 +97,8 @@ export default function Posts() {
                     </div>
                 ))}
             </section>
+
+            <NextDraftCard timeZone={me.timezone} />
 
             <Panel id="new-idea" title="Quick draft & idea intake" description="Write a draft for your next free slot, queue ideas for upcoming slots, or generate 5 topic-aligned ideas.">
                 <IdeaComposer />

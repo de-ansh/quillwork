@@ -68,6 +68,14 @@ async def _draft_for_user(session_factory: async_sessionmaker[AsyncSession], use
                 logger.warning("Skipping invalid timezone for user_id=%s: %r", user_id, user.timezone)
                 return 0
 
+            if profile.auto_suggest_ideas and profile.topics:
+                try:
+                    await posts.replenish_ideas(db, user, profile)
+                except (ai.NoGeminiKey, ai.AIError) as e:
+                    await db.rollback()
+                    logger.warning("Auto-suggest ideas failed for user_id=%s: %s", user_id, e)
+                    return 0
+
             ahead = timedelta(hours=profile.draft_hours_ahead)
             due_slots = [s for s in upcoming_slots(profile.days, profile.times, user.timezone, now=now) if s - now <= ahead]
             if not due_slots:

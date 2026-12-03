@@ -26,6 +26,7 @@ class ProfileIO(BaseModel):
     days: list[str] = Field(default_factory=list, max_length=7)
     times: list[str] = Field(default_factory=list, max_length=10)
     draft_hours_ahead: int = 24
+    auto_suggest_ideas: bool = True
     model: str = Field("gemini-3.8-flash", max_length=100)
     image_model: str = Field("gemini-3.1-flash-image", max_length=100)
 

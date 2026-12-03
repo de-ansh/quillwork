@@ -44,6 +44,7 @@ export type Profile = {
     days: string[]
     times: string[]
     draft_hours_ahead: number
+    auto_suggest_ideas: boolean
     model: string
     image_model: string
 }
@@ -71,6 +72,18 @@ export type Post = {
 }
 export type PostAction = "approve" | "save" | "skip" | "regenerate" | "post_now" | "x" | "save_x" | "image" | "image_remove"
 export type Idea = { id: number; text: string; created_at: string }
+export type NextDraft = {
+    ready: boolean
+    blockers: string[]
+    warnings: string[]
+    next_slot: string | null
+    draft_at: string | null
+    source: "idea" | "auto_suggest" | "topic" | "none"
+    preview: string | null
+    queued_ideas: number
+    auto_suggest_ideas: boolean
+    draft_hours_ahead: number
+}
 export type CalendarEntry = { time: string; status: PostStatus | "open"; post_id: number | null; label: string }
 export type Calendar = { timezone: string; today: string; days: { date: string; entries: CalendarEntry[] }[] }
 

@@ -1,7 +1,8 @@
 """What can happen to a user's posts. Same rules as the single-user app: placeholders block approving, published is final."""
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,8 +11,17 @@ from app.core.config import get_settings
 from app.models import Feedback, Idea, LinkedInConnection, Post, Profile, User
 from app.services import ai, linkedin
 from app.services.links import link_source
-from app.services.schedule import upcoming_slots
-from app.services.writing import IMAGE_PROMPT, PLACEHOLDER, build_prompt, pick_topic, voice_examples, x_prompt
+from app.services.schedule import check_schedule, upcoming_slots
+from app.services.writing import (
+    IMAGE_PROMPT,
+    PLACEHOLDER,
+    build_prompt,
+    parse_ideas,
+    pick_topic,
+    suggest_prompt,
+    voice_examples,
+    x_prompt,
+)
 
 EDITABLE = ("draft", "approved", "failed")
 
@@ -153,3 +163,115 @@ async def forget(db: AsyncSession, model, user: User, item_id: int) -> bool:
     r = await db.execute(delete(model).where(model.id == item_id, model.user_id == user.id))
     await db.commit()
     return r.rowcount > 0
+
+
+async def suggest_ideas(db: AsyncSession, user: User, profile: Profile | None = None) -> list[str]:
+    profile = profile or await db.get(Profile, user.id)
+    recent = [
+        t[:200]
+        for t in (
+            await db.execute(
+                select(Post.text).where(Post.user_id == user.id, Post.text.is_not(None)).order_by(Post.id.desc()).limit(10)
+            )
+        ).scalars()
+    ]
+    queued = list((await db.execute(select(Idea.text).where(Idea.user_id == user.id))).scalars())
+    system, prompt = suggest_prompt(profile_dict(profile), recent, queued)
+    return parse_ideas(await ai.generate(user, profile.model, system, prompt))
+
+
+async def replenish_ideas(db: AsyncSession, user: User, profile: Profile | None = None) -> int:
+    """Auto-generate up to 5 ideas into the queue when it is empty and auto_suggest_ideas is enabled."""
+    profile = profile or await db.get(Profile, user.id)
+    if not profile or not profile.auto_suggest_ideas or not profile.topics or not user.gemini_key_enc:
+        return 0
+    if (await db.execute(select(Idea.id).where(Idea.user_id == user.id).limit(1))).first():
+        return 0
+    ideas = await suggest_ideas(db, user, profile)
+    if not ideas:
+        return 0
+    db.add_all(Idea(user_id=user.id, text=x[:1000]) for x in ideas)
+    await db.commit()
+    return len(ideas)
+
+
+async def next_draft_status(db: AsyncSession, user: User, now: datetime | None = None) -> dict:
+    """Inspect scheduler readiness, next open slot, and what idea or topic will be used next."""
+    now = now or datetime.now(UTC)
+    profile = await db.get(Profile, user.id)
+    li = await db.get(LinkedInConnection, user.id)
+
+    blockers: list[str] = []
+    warnings: list[str] = []
+    if not user.gemini_key_enc:
+        blockers.append("Missing Gemini API key")
+
+    tz_ok = True
+    try:
+        ZoneInfo(user.timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        tz_ok = False
+        blockers.append(f"Invalid timezone: {user.timezone}")
+
+    queued_rows = list((await db.execute(select(Idea.text).where(Idea.user_id == user.id).order_by(Idea.id))).scalars())
+
+    sched_ok = False
+    if not profile:
+        blockers.append("Profile not configured")
+    else:
+        if not profile.days or not profile.times:
+            blockers.append("No posting days or times configured")
+        elif err := check_schedule(profile.days, profile.times, profile.draft_hours_ahead):
+            blockers.append(err)
+        else:
+            sched_ok = True
+        if not profile.topics and not queued_rows:
+            blockers.append("Add at least one topic or queued idea")
+
+    if not li:
+        warnings.append("LinkedIn not connected")
+    elif li.expires_at <= now:
+        warnings.append("LinkedIn connection expired")
+
+    next_slot: datetime | None = None
+    draft_at: datetime | None = None
+    if profile and sched_ok and tz_ok:
+        taken = set((await db.execute(select(Post.slot).where(Post.user_id == user.id, Post.slot.is_not(None)))).scalars())
+        next_slot = next(
+            (s for s in upcoming_slots(profile.days, profile.times, user.timezone, now=now, horizon_days=30) if s not in taken),
+            None,
+        )
+        if next_slot is not None:
+            draft_at = next_slot - timedelta(hours=profile.draft_hours_ahead)
+        else:
+            warnings.append("No open slot in the next 30 days")
+
+    if queued_rows:
+        source, preview = "idea", queued_rows[0]
+    elif profile and profile.topics:
+        last = dict(
+            (
+                await db.execute(
+                    select(Post.topic, func.max(Post.slot))
+                    .where(Post.user_id == user.id, Post.topic.is_not(None))
+                    .group_by(Post.topic)
+                )
+            ).all()
+        )
+        preview = pick_topic(profile.topics, {k: v.isoformat() for k, v in last.items() if v})
+        source = "auto_suggest" if profile.auto_suggest_ideas else "topic"
+    else:
+        source, preview = "none", None
+
+    return {
+        "ready": not blockers,
+        "blockers": blockers,
+        "warnings": warnings,
+        "next_slot": next_slot,
+        "draft_at": draft_at,
+        "source": source,
+        "preview": preview,
+        "queued_ideas": len(queued_rows),
+        "auto_suggest_ideas": bool(profile.auto_suggest_ideas) if profile else True,
+        "draft_hours_ahead": profile.draft_hours_ahead if profile else 24,
+    }
