@@ -69,6 +69,39 @@ services:
       postgres:
         condition: service_healthy
 
+  offsite:
+    # Copies the dumps above off this server, to Cloudflare R2 (any S3-compatible store works), every 6 hours, and
+    # deletes copies older than 30 days there. Off until the R2_* settings are in deploy/.env.
+    image: rclone/rclone:1
+    container_name: quillwork-app-offsite
+    restart: unless-stopped
+    environment:
+      R2_BUCKET: ${R2_BUCKET:-}
+      RCLONE_CONFIG_R2_TYPE: s3
+      RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      RCLONE_CONFIG_R2_ENDPOINT: ${R2_ENDPOINT:-}
+      RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"  # a token limited to one bucket can't list or create buckets
+    volumes:
+      - ./backups:/backups:ro
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        if [ -z "$$R2_BUCKET" ] || [ -z "$$RCLONE_CONFIG_R2_ACCESS_KEY_ID" ] || [ -z "$$RCLONE_CONFIG_R2_ENDPOINT" ]; then
+          echo "offsite backups off: set R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_ENDPOINT in deploy/.env"
+          exec sleep 2147483647
+        fi
+        dest="r2:$$R2_BUCKET/quillwork"
+        while true; do
+          if rclone copy /backups "$$dest" --include "*.dump" && rclone delete "$$dest" --min-age 30d; then
+            echo "$$(date -u +%FT%TZ) offsite ok: $$(rclone lsf "$$dest" | wc -l) dumps in $$dest"
+          else
+            echo "$$(date -u +%FT%TZ) offsite FAILED"
+          fi
+          sleep 21600
+        done
+
 volumes:
   pgdata:
   data:
