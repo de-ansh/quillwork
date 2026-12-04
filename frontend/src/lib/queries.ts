@@ -37,7 +37,7 @@ export function useSaveProfile() {
 export function useUpdateAccount() {
     const qc = useQueryClient()
     return useMutation({
-        mutationFn: async (body: { timezone?: string; name?: string }) => (await api.patch<Me>("/account", body)).data,
+        mutationFn: async (body: { timezone?: string; name?: string; email_alerts?: boolean }) => (await api.patch<Me>("/account", body)).data,
         onSuccess: (me) => {
             qc.setQueryData(["me"], me)
             qc.invalidateQueries({ queryKey: ["ideas", "next"] })

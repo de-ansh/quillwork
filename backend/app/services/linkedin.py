@@ -1,5 +1,6 @@
 """Publishing to LinkedIn with the user's own connection."""
 import os
+import urllib.parse
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -62,3 +63,15 @@ async def publish(conn: LinkedInConnection | None, text: str | None, image: Path
     except httpx.HTTPError as e:
         raise LinkedInError(f"LinkedIn request failed: {e}") from None
     return r.headers.get("x-restli-id", "")
+
+
+async def comment(conn: LinkedInConnection, post_urn: str, text: str) -> None:
+    """Add a comment from the member to their own post (the 'link in first comment' option)."""
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            r = await client.post(f"https://api.linkedin.com/rest/socialActions/{urllib.parse.quote(post_urn, safe='')}/comments",
+                                  headers=_headers(conn),
+                                  json={"actor": f"urn:li:person:{conn.sub}", "object": post_urn, "message": {"text": text}})
+            await _check(r, "comment")
+    except httpx.HTTPError as e:
+        raise LinkedInError(f"LinkedIn request failed: {e}") from None

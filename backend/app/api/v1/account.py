@@ -11,6 +11,7 @@ from app.core.database import get_db
 from app.core.deps import current_user
 from app.core.security import SESSION_COOKIE, decrypt, encrypt, same_origin
 from app.models import LinkedInConnection, User
+from app.services import email
 from app.services.slack import SLACK_ID
 from app.services.slack import is_configured as slack_configured
 
@@ -28,6 +29,8 @@ class Me(BaseModel):
     linkedin_name: str | None
     linkedin_expires_at: datetime | None
     google_connected: bool
+    email_alerts: bool
+    email_alerts_available: bool  # the server has an email sender configured
     slack_connected: bool
     slack_user_id: str | None
     slack_token_hint: str | None
@@ -53,6 +56,8 @@ async def me(user: User = Depends(current_user), db: AsyncSession = Depends(get_
         linkedin_name=li.name if li else None,
         linkedin_expires_at=li.expires_at if li else None,
         google_connected=bool(user.google_sub),
+        email_alerts=user.email_alerts,
+        email_alerts_available=email.configured(),
         slack_connected=slack_ok,
         slack_user_id=user.slack_user_id,
         slack_token_hint=decrypt(user.slack_bot_token_enc)[-4:] if user.slack_bot_token_enc else None,
@@ -65,6 +70,7 @@ async def me(user: User = Depends(current_user), db: AsyncSession = Depends(get_
 class AccountUpdate(BaseModel):
     timezone: str | None = Field(None, max_length=64)
     name: str | None = Field(None, max_length=200)
+    email_alerts: bool | None = None
 
 
 @router.patch("", dependencies=[Depends(same_origin)], response_model=Me)
@@ -77,6 +83,8 @@ async def update(body: AccountUpdate, user: User = Depends(current_user), db: As
         user.timezone = body.timezone
     if body.name is not None:
         user.name = body.name.strip()
+    if body.email_alerts is not None:
+        user.email_alerts = body.email_alerts
     await db.commit()
     return await me(user, db)
 

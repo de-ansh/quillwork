@@ -25,6 +25,8 @@ export type Me = {
     linkedin_name: string | null
     linkedin_expires_at: string | null
     google_connected: boolean
+    email_alerts: boolean
+    email_alerts_available: boolean
     slack_connected: boolean
     slack_user_id: string | null
     slack_token_hint: string | null
@@ -45,6 +47,7 @@ export type Profile = {
     times: string[]
     draft_hours_ahead: number
     auto_suggest_ideas: boolean
+    link_in_comment: boolean
     model: string
     image_model: string
 }
