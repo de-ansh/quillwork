@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CalendarPlus, ChevronLeft, ChevronRight, Globe } from "lucide-react"
+import ConfirmButton from "@/components/ConfirmButton"
 import Notice from "@/components/Notice"
 import PageHeader from "@/components/PageHeader"
 import { PanelMessage, PanelSkeleton } from "@/components/Panel"
@@ -24,6 +25,10 @@ const shortDate = (date: string) => new Date(date + "T00:00").toLocaleDateString
 export default function Calendar() {
     const qc = useQueryClient()
     const [view, setView] = useState<"week" | "month">("week")
+    const [selected, setSelected] = useState<Set<number>>(new Set())
+    const [dropDate, setDropDate] = useState<string | null>(null)
+    const [plannerMsg, setPlannerMsg] = useState<{ tone: "ok" | "error"; text: string } | null>(null)
+    const [bulkBusy, setBulkBusy] = useState(false)
     const [offset, setOffset] = useState(0)
     const [openId, setOpenId] = useState<number | null>(null)
     const weeks = view === "week" ? 1 : 5
@@ -96,6 +101,35 @@ export default function Calendar() {
 
     const busy = reschedule.isPending || draftForDate.isPending
 
+    const goTo = (o: number, v = view) => { setOffset(o); setView(v); setSelected(new Set()) }
+    const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
+    const move = useMutation({
+        mutationFn: async ({ id, local_slot }: { id: number; local_slot: string }) =>
+            (await api.post<{ message: string }>(`/posts/${id}/reschedule`, { local_slot })).data,
+        onSuccess: (r) => { setPlannerMsg({ tone: "ok", text: r.message }); refreshAll() },
+        onError: (e) => setPlannerMsg({ tone: "error", text: errorMessage(e) }),
+    })
+    const drop = (date: string, e: React.DragEvent) => {
+        e.preventDefault()
+        setDropDate(null)
+        const [id, time] = e.dataTransfer.getData("application/x-quillwork-post").split("|")
+        if (id && time) move.mutate({ id: Number(id), local_slot: `${date}T${time}` })
+    }
+    // One request per post, so one refusal (say, an unfilled placeholder) doesn't stop the rest; each one is reported.
+    const bulk = async (action: "approve" | "skip") => {
+        setBulkBusy(true)
+        const failed: string[] = []
+        for (const id of selected) {
+            try { await api.post(`/posts/${id}/${action}`, {}) } catch (e) { failed.push(`#${id}: ${errorMessage(e)}`) }
+        }
+        const done = selected.size - failed.length
+        setPlannerMsg({ tone: failed.length ? "error" : "ok", text: `${action === "approve" ? "Approved" : "Skipped"} ${done} of ${selected.size}.${failed.length ? " Not done: " + failed.join("; ") : ""}` })
+        setSelected(new Set())
+        setBulkBusy(false)
+        refreshAll()
+    }
+    const weekDrafts = view === "week" ? (data?.days ?? []).flatMap((d) => d.entries.filter((e) => e.post?.status === "draft").map((e) => e.post!.id)) : []
+
     const submitModal = (e: React.FormEvent) => {
         e.preventDefault()
         if (!pick) return
@@ -134,23 +168,38 @@ export default function Calendar() {
 
             <div className="flex flex-wrap items-center gap-2">
                 <div className="inline-flex items-center rounded-lg border bg-card shadow-subtle">
-                    <Button variant="ghost" size="icon" aria-label="Previous week" disabled={offset <= -52} onClick={() => setOffset(offset - 1)}>
+                    <Button variant="ghost" size="icon" aria-label="Previous week" disabled={offset <= -52} onClick={() => goTo(offset - 1)}>
                         <ChevronLeft className="h-4 w-4" aria-hidden />
                     </Button>
                     <span className="min-w-[8.5rem] text-center text-sm font-medium" aria-live="polite">
                         {data && `${shortDate(data.days[0].date)} – ${shortDate(data.days[data.days.length - 1].date)}`}
                     </span>
-                    <Button variant="ghost" size="icon" aria-label="Next week" disabled={offset >= 52} onClick={() => setOffset(offset + 1)}>
+                    <Button variant="ghost" size="icon" aria-label="Next week" disabled={offset >= 52} onClick={() => goTo(offset + 1)}>
                         <ChevronRight className="h-4 w-4" aria-hidden />
                     </Button>
                 </div>
-                {offset !== 0 && <Button variant="outline" size="sm" onClick={() => setOffset(0)}>This week</Button>}
+                {offset !== 0 && <Button variant="outline" size="sm" onClick={() => goTo(0)}>This week</Button>}
                 <div role="group" aria-label="Planner view" className="ml-auto inline-flex rounded-lg border bg-card p-0.5 shadow-subtle">
                     {(["week", "month"] as const).map((v) => (
-                        <Button key={v} size="sm" variant={view === v ? "default" : "ghost"} aria-pressed={view === v} className="capitalize" onClick={() => setView(v)}>{v}</Button>
+                        <Button key={v} size="sm" variant={view === v ? "default" : "ghost"} aria-pressed={view === v} className="capitalize" onClick={() => goTo(offset, v)}>{v}</Button>
                     ))}
                 </div>
             </div>
+
+            {weekDrafts.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card px-4 py-2 text-sm shadow-subtle" aria-label="Bulk actions">
+                    <label className="flex items-center gap-2 font-medium">
+                        <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--gold))]" aria-label="Select all drafts this week"
+                            checked={weekDrafts.every((id) => selected.has(id))} onChange={(e) => setSelected(new Set(e.target.checked ? weekDrafts : []))} />
+                        {selected.size ? `${selected.size} selected` : `Select drafts (${weekDrafts.length})`}
+                    </label>
+                    <span className="ml-auto text-xs text-muted-foreground">Drag a card to another day to move it.</span>
+                    <Button size="sm" disabled={!selected.size || bulkBusy} onClick={() => bulk("approve")}>{bulkBusy ? "Working…" : "Approve selected"}</Button>
+                    <ConfirmButton size="sm" variant="outline" disabled={!selected.size || bulkBusy} title={`Skip ${selected.size} posts?`}
+                        description="They won't be posted. You can move them back onto a date later." confirmLabel="Skip" onConfirm={() => bulk("skip")}>Skip selected</ConfirmButton>
+                </div>
+            )}
+            {plannerMsg && <Notice tone={plannerMsg.tone}>{plannerMsg.text}</Notice>}
 
             {data && (
                 <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card px-4 py-2.5 shadow-subtle">
@@ -193,8 +242,12 @@ export default function Calendar() {
                             return (
                                 <div
                                     key={date}
+                                    onDragOver={past ? undefined : (e) => { e.preventDefault(); setDropDate(date) }}
+                                    onDragLeave={() => setDropDate((d) => (d === date ? null : d))}
+                                    onDrop={past ? undefined : (e) => drop(date, e)}
                                     className={cn(
                                         "group min-h-[7rem] min-w-0 bg-card p-2.5 text-xs transition-colors",
+                                        dropDate === date && "bg-gold/10 ring-2 ring-inset ring-gold",
                                         view === "week" && "xl:min-h-[28rem]",
                                         isToday && "bg-gold/[0.04] ring-1 ring-inset ring-gold/60",
                                         past && !isToday && "bg-muted/15 opacity-75",
@@ -229,7 +282,8 @@ export default function Calendar() {
                                         {entries.map((e, i) => {
                                             const post = e.post
                                             if (post && view === "week") {
-                                                return <PlannerCard key={post.id} post={post} time={e.time} label={e.label} onOpen={() => setOpenId(post.id)} />
+                                                return <PlannerCard key={post.id} post={post} time={e.time} label={e.label} onOpen={() => setOpenId(post.id)}
+                                                    {...(post.status === "draft" ? { selected: selected.has(post.id), onToggle: () => toggle(post.id) } : {})} />
                                             }
                                             const inner = (
                                                 <>

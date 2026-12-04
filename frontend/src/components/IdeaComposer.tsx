@@ -11,6 +11,7 @@ export default function IdeaComposer() {
     const qc = useQueryClient()
     const [idea, setIdea] = useState("")
     const [customSlot, setCustomSlot] = useState("")
+    const [pickDate, setPickDate] = useState(false)
     const [suggestions, setSuggestions] = useState<string[]>([])
     const [msg, setMsg] = useState<{ tone: "ok" | "error"; text: string } | null>(null)
     const refresh = () => ["posts", "ideas", "calendar"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
@@ -28,6 +29,7 @@ export default function IdeaComposer() {
             })
             if (text === idea.trim()) setIdea("")
             setCustomSlot("")
+            setPickDate(false)
             setSuggestions((s) => s.filter((x) => x !== text))
             refresh()
         },
@@ -63,7 +65,7 @@ export default function IdeaComposer() {
                 placeholder="Share a moment, lesson, opinion, or URL to draft from. Save for later accepts one idea per line."
                 className="bg-background"
             />
-            <div className="flex flex-wrap items-center gap-2">
+            {pickDate && <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor="composer-slot" className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                     <CalendarClock className="h-3.5 w-3.5" aria-hidden />
                     <span>Schedule override:</span>
@@ -76,14 +78,10 @@ export default function IdeaComposer() {
                     aria-label="Optional custom date and time"
                     className="h-9 w-auto bg-background text-xs"
                 />
-                {customSlot ? (
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setCustomSlot("")}>
-                        Use default slot
-                    </Button>
-                ) : (
-                    <span className="text-xs text-muted-foreground">Default: next open schedule slot</span>
-                )}
-            </div>
+                <Button type="button" size="sm" variant="ghost" onClick={() => { setCustomSlot(""); setPickDate(false) }}>
+                    Use next free slot
+                </Button>
+            </div>}
             <div className="flex flex-wrap items-center gap-2">
                 <Button disabled={busy || !idea.trim()} onClick={() => draft.mutate(idea.trim())}>
                     <PenLine className="h-3.5 w-3.5" aria-hidden />
@@ -93,6 +91,12 @@ export default function IdeaComposer() {
                     <BookmarkPlus className="h-3.5 w-3.5" aria-hidden />
                     Save for later
                 </Button>
+                {!pickDate && (
+                    <Button type="button" variant="ghost" onClick={() => setPickDate(true)}>
+                        <CalendarClock className="h-3.5 w-3.5" aria-hidden />
+                        Pick a date
+                    </Button>
+                )}
                 <Button variant="outline" disabled={busy} onClick={() => suggest.mutate()}>
                     <Sparkles className="h-3.5 w-3.5 text-gold" aria-hidden />
                     {suggest.isPending ? "Thinking…" : "Suggest ideas"}
