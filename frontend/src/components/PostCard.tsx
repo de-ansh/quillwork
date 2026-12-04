@@ -209,7 +209,7 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
                         </div>
 
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
                                 {post.status === "approved" ? (
                                     <Button disabled={!!busy} onClick={() => run("save")}>
                                         {busy === "save" ? "Saving…" : "Save changes"}
@@ -236,7 +236,7 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
                                 )}
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
                                 <ConfirmButton
                                     variant="outline"
                                     disabled={!!busy}
