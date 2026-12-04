@@ -11,8 +11,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.database import SessionLocal, engine
-from app.models import Idea, Post, Profile, User
-from app.services import ai, posts, slack
+from app.models import Idea, LinkedInConnection, Post, Profile, User
+from app.services import ai, email, posts, slack
 from app.services.schedule import check_schedule, format_slot, upcoming_slots
 
 logger = logging.getLogger(__name__)
@@ -28,6 +28,7 @@ class TickResult:
     failed: int = 0
     missed: int = 0
     reminded: int = 0
+    warned: int = 0
     skipped_lock: bool = False
 
 
@@ -90,6 +91,9 @@ async def _draft_for_user(session_factory: async_sessionmaker[AsyncSession], use
                     post = await posts.insert_draft(db, user, slot)
                     drafted += 1
                     await slack.send_draft(db, user, post)
+                    await email.send(user, f"Draft ready for {format_slot(slot, user.timezone)}",
+                                     f"Quillwork wrote your next LinkedIn post:\n\n{post.text}\n\nApprove it before the slot, or it won't be posted.",
+                                     "/calendar")
                 except IntegrityError:
                     await db.rollback()
                     user = await db.get(User, user_id)
@@ -142,11 +146,14 @@ async def _publish_one(session_factory: async_sessionmaker[AsyncSession], post_i
             if post.slot >= now - GRACE:
                 msg = await posts.publish(db, user, post)
                 await slack.send_text(user, msg)
+                if post.status == "failed":
+                    await email.send(user, "A LinkedIn post failed to publish", f"{msg}\n\nOpen it to post it now or skip it.")
                 return post.status
             post.status = "failed"
             post.error = f"Quillwork was not running at {format_slot(post.slot, user.timezone)}. Post now or Skip."
             await db.commit()
             await slack.send_text(user, post.error)
+            await email.send(user, "A LinkedIn post wasn't published", post.error)
             return "failed"
         except Exception:
             await db.rollback()
@@ -223,6 +230,30 @@ async def _remind_due(session_factory: async_sessionmaker[AsyncSession], now: da
     return reminded
 
 
+EXPIRY_WARNING = timedelta(days=7)
+
+
+async def _warn_expiring(session_factory: async_sessionmaker[AsyncSession], now: datetime) -> int:
+    """Once per LinkedIn connection, a week before it expires: reconnecting sets a new expiry, which re-arms the warning."""
+    async with session_factory() as db:
+        conns = (await db.execute(
+            select(LinkedInConnection).where(LinkedInConnection.expires_at > now, LinkedInConnection.expires_at <= now + EXPIRY_WARNING)
+            .with_for_update(skip_locked=True))).scalars().all()
+        warned = 0
+        for conn in conns:
+            if conn.expiry_warned_for == conn.expires_at:
+                continue
+            user = await db.get(User, conn.user_id)
+            days = max(1, (conn.expires_at - now).days)
+            text_ = f"Your LinkedIn connection expires in {days} day{'s' if days > 1 else ''}. Reconnect LinkedIn in Settings, or scheduled posts will fail."
+            await slack.send_text(user, text_)
+            await email.send(user, "Reconnect LinkedIn to keep posting", text_, "/settings#linkedin")
+            conn.expiry_warned_for = conn.expires_at
+            warned += 1
+        await db.commit()
+        return warned
+
+
 async def tick(
     now: datetime | None = None,
     session_factory: async_sessionmaker[AsyncSession] = SessionLocal,
@@ -238,16 +269,18 @@ async def tick(
         published, failed = await _publish_due(session_factory, now)
         missed = await _mark_missed(session_factory, now)
         reminded = await _remind_due(session_factory, now)
-    if drafted or published or failed or missed or reminded:
+        warned = await _warn_expiring(session_factory, now)
+    if drafted or published or failed or missed or reminded or warned:
         logger.info(
-            "Scheduler tick: drafted=%s published=%s failed=%s missed=%s reminded=%s",
+            "Scheduler tick: drafted=%s published=%s failed=%s missed=%s reminded=%s warned=%s",
             drafted,
             published,
             failed,
             missed,
             reminded,
+            warned,
         )
-    return TickResult(drafted=drafted, published=published, failed=failed, missed=missed, reminded=reminded)
+    return TickResult(drafted=drafted, published=published, failed=failed, missed=missed, reminded=reminded, warned=warned)
 
 
 async def run_forever(interval_seconds: int = 60) -> None:

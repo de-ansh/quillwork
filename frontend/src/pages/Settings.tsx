@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { api, errorMessage, signInUrl } from "@/lib/api"
-import { useMe, useProfile } from "@/lib/queries"
+import { useMe, useProfile, useUpdateAccount } from "@/lib/queries"
 
 function LearnedFeedback() {
     const qc = useQueryClient()
@@ -91,6 +91,26 @@ function DangerZone() {
                 </DialogContent>
             </Dialog>
         </div>
+    )
+}
+
+function EmailAlerts() {
+    const { data: me } = useMe()
+    const update = useUpdateAccount()
+    if (!me) return null
+    const note = !me.email_alerts_available ? "Email isn't set up on this server yet."
+        : !me.email ? "Your account has no email address: sign in with Google once to add one." : null
+    return (
+        <label className="mx-4 mt-2 flex items-start gap-3 rounded-lg border bg-muted/25 p-3 text-sm">
+            <input type="checkbox" checked={me.email_alerts} disabled={update.isPending || !!note}
+                onChange={(e) => update.mutate({ email_alerts: e.target.checked })} className="mt-0.5 h-4 w-4 rounded border-input accent-primary" />
+            <span className="space-y-0.5">
+                <span className="block font-medium text-foreground">Email alerts</span>
+                <span className="block text-xs text-muted-foreground">
+                    {note ?? `To ${me.email}: a draft is ready to approve, a post failed to publish, or LinkedIn needs reconnecting.`}
+                </span>
+            </span>
+        </label>
     )
 }
 
@@ -194,6 +214,7 @@ export default function Settings() {
                             )
                         }
                     >
+                        <EmailAlerts />
                         <DangerZone />
                     </Panel>
                 </div>

@@ -137,6 +137,16 @@ export default function ProfileForm({ profile, onSaved, submitLabel = "Save prof
                 <Textarea id="topics" rows={5} value={topics} onChange={(e) => setTopics(e.target.value)} required
                     placeholder={"API design\nOn-call and incidents\nHiring engineers"} />
             </Field>
+            <label className="flex items-start gap-3 rounded-lg border bg-muted/25 p-3 text-sm">
+                <input type="checkbox" checked={p.link_in_comment} onChange={(e) => setP({ ...p, link_in_comment: e.target.checked })}
+                    className="mt-0.5 h-4 w-4 rounded border-input accent-primary" />
+                <span className="space-y-0.5">
+                    <span className="block font-medium text-foreground">Put links in the first comment</span>
+                    <span className="block text-xs text-muted-foreground">
+                        Links are taken out of the post and added as your first comment right after it goes live. Many people do this because posts with links tend to reach fewer people.
+                    </span>
+                </span>
+            </label>
             <Button type="submit" disabled={save.isPending || importResume.isPending}>{save.isPending ? "Saving…" : submitLabel}</Button>
             {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
         </form>

@@ -1,4 +1,5 @@
 """What can happen to a user's posts. Same rules as the single-user app: placeholders block approving, published is final."""
+import re
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -16,6 +17,7 @@ from app.services.schedule import check_schedule, format_slot, upcoming_slots
 from app.services.writing import (
     IMAGE_PROMPT,
     PLACEHOLDER,
+    URL,
     build_prompt,
     parse_ideas,
     pick_topic,
@@ -76,14 +78,39 @@ async def next_free_slot(db: AsyncSession, user: User) -> datetime | None:
     return next((s for s in upcoming_slots(profile.days, profile.times, user.timezone, horizon_days=30) if s not in taken), None)
 
 
+def split_links(text: str) -> tuple[str, str | None]:
+    """(text without its links, the links) for posting links as the first comment. A post that is only a link keeps it."""
+    found = URL.findall(text)  # matches can carry trailing punctuation: remove all of it from the post, not from the link
+    links = list(dict.fromkeys(m.rstrip(".,;:!?)]'\"") for m in found))
+    if not links:
+        return text, None
+    body = text
+    for match in sorted(set(found), key=len, reverse=True):
+        body = body.replace(match, "")
+    body = re.sub(r"[ \t]{2,}", " ", body)
+    body = re.sub(r"[ \t]+\n", "\n", body)
+    body = re.sub(r"\n{3,}", "\n\n", body).strip()
+    return (body, "\n".join(links)) if body else (text, None)
+
+
 async def publish(db: AsyncSession, user: User, post: Post) -> str:
+    conn = await db.get(LinkedInConnection, user.id)
+    profile = await db.get(Profile, user.id)
+    body, links = split_links(post.text or "") if profile and profile.link_in_comment else (post.text, None)
     try:
-        post.linkedin_id = await linkedin.publish(await db.get(LinkedInConnection, user.id), post.text, image_path(post))
+        post.linkedin_id = await linkedin.publish(conn, body, image_path(post))
         post.status, post.published_at, post.error = "published", datetime.now(UTC), None
         msg = "Published to LinkedIn"
     except linkedin.LinkedInError as e:
         post.status, post.error = "failed", str(e)[:500]
         msg = f"Publish failed: {e}"
+    if links and post.status == "published":
+        try:
+            await linkedin.comment(conn, post.linkedin_id, links)
+            msg += ", link in the first comment"
+        except linkedin.LinkedInError as e:  # the post is already live, so it stays published
+            post.error = f"Published, but the link comment failed: {e}"[:500]
+            msg += f". The link comment failed: {e}"
     await db.commit()
     return msg
 

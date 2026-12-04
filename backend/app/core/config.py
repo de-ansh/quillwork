@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
 
+    # Email alerts through Resend (https://resend.com). Both empty: no email is sent.
+    resend_api_key: str = ""
+    email_from: str = ""  # e.g. "Quillwork <alerts@yourdomain.com>", on a domain verified in Resend
+
     @property
     def secure_cookies(self) -> bool:
         return self.public_url.startswith("https://")
