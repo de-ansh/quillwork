@@ -4,6 +4,7 @@ import Calendar from "@/pages/Calendar"
 import Ideas from "@/pages/Ideas"
 import Posts from "@/pages/Posts"
 import Settings from "@/pages/Settings"
+import { Privacy, Terms } from "@/pages/Legal"
 import SignIn from "@/pages/SignIn"
 import Welcome from "@/pages/Welcome"
 import { useMe } from "@/lib/queries"
@@ -19,6 +20,8 @@ export default function App() {
     return (
         <Routes>
             <Route path="/signin" element={<SignIn />} />
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="/terms" element={<Terms />} />
             <Route path="/welcome" element={<RequireSignIn><Welcome /></RequireSignIn>} />
             <Route element={<AppLayout />}>
                 <Route path="/" element={<Posts />} />
