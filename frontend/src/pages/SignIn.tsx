@@ -1,4 +1,4 @@
-import { Navigate, useSearchParams } from "react-router-dom"
+import { Link, Navigate, useSearchParams } from "react-router-dom"
 import { ArrowRight, Clock, ShieldCheck, Sparkles } from "lucide-react"
 import Logo from "@/components/Logo"
 import Notice from "@/components/Notice"
@@ -115,9 +115,9 @@ export default function SignIn() {
 
                     <div className="rounded-lg border bg-muted/40 p-3.5 text-xs leading-relaxed text-muted-foreground">
                         LinkedIn sign-in connects posting permissions for your account. Quillwork never publishes any draft until you approve it.{" "}
-                        <a className="font-medium text-foreground underline underline-offset-4" href="https://de-ansh.github.io/quillwork/privacy.html">
-                            Privacy Policy
-                        </a>
+                        By continuing you agree to the{" "}
+                        <Link className="font-medium text-foreground underline underline-offset-4" to="/terms">Terms</Link> and{" "}
+                        <Link className="font-medium text-foreground underline underline-offset-4" to="/privacy">Privacy Policy</Link>.
                     </div>
                 </div>
 
