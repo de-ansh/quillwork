@@ -35,3 +35,11 @@ def test_writing_rules_carried_over():
     assert parse_ideas("1. One\n- Two\n\n* One\n2) Three") == ["One", "Two", "Three"]
     assert PLACEHOLDER.search("saved [X ms] today") and not PLACEHOLDER.search("no brackets")
     assert page_text("<title>T</title><script>x</script><nav>menu</nav><p>Body  text</p>") == "T\nBody text"
+
+
+def test_prompts_use_real_figures_and_never_ask_for_placeholders():
+    from app.services.writing import build_prompt, resume_prompt
+    system, _ = build_prompt({"about": "Cut build times by 93%", "topics": ["Tooling"]}, idea="Webpack to Rspack")
+    assert "Cut build times by 93%" in system and "Use the real figures" in system
+    assert "Never write placeholders" in system and "[X ms]" not in system  # the old instruction invited them
+    assert "Keep every concrete figure" in resume_prompt("resume text")[0]
