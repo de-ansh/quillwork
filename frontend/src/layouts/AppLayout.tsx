@@ -220,6 +220,7 @@ export default function AppLayout() {
                         <Menu className="h-5 w-5" aria-hidden />
                     </Button>
                     <div className="flex min-w-0 items-center gap-2 text-sm">
+                        <Logo className="h-5 w-5 shrink-0 lg:hidden" />
                         <span className="font-semibold text-foreground lg:hidden">Quillwork</span>
                         <span className="text-muted-foreground/60 lg:hidden">/</span>
                         <span className="truncate font-medium text-muted-foreground">{currentPage}</span>
