@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { CalendarClock, Eye, ExternalLink, ImagePlus, MessageSquare, PenLine, RefreshCw, Send, Share2, Sparkles, ThumbsUp, Trash2 } from "lucide-react"
+import { CalendarClock, Eye, ExternalLink, ImagePlus, PenLine, RefreshCw, Send, Sparkles, Trash2 } from "lucide-react"
 import ConfirmButton from "@/components/ConfirmButton"
 import Notice from "@/components/Notice"
 import StatusChip from "@/components/StatusChip"
@@ -28,6 +28,13 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
     const action = usePostAction(post.id)
     const editable = ["draft", "approved", "failed"].includes(post.status)
     const canReschedule = post.status !== "published"
+    const approved = post.status === "approved"
+    const reviewCopy = approved
+        ? post.slot ? "Approved. It can publish automatically at the listed time." : "Approved, but no publish time is set."
+        : post.status === "failed"
+            ? "Review the error above. If the post may have reached LinkedIn, check your feed before posting again."
+            : post.slot ? "Approval queues this draft for its listed time. It does not publish it immediately." : "Approval saves your decision. Set a time to queue it for automatic publishing."
+    const slotText = formatSlot(post.slot, timeZone)
     const placeholder = text.match(PLACEHOLDER)?.[0]
     const tooLong = text.length > MAX
     const busy = action.isPending ? action.variables?.action : undefined
@@ -49,19 +56,17 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
     }
 
     return (
-        <article id={`post-${post.id}`} className="scroll-mt-20 overflow-hidden rounded-xl border bg-card shadow-subtle transition-shadow hover:shadow-sm">
-            <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 bg-muted/25 px-5 py-3">
-                <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                    <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                        <CalendarClock className="h-4 w-4 text-muted-foreground" aria-hidden />
-                        {formatSlot(post.slot, timeZone)}
-                    </span>
-                    <StatusChip status={post.status} />
-                    {(post.idea || post.topic) && (
-                        <span className="max-w-md truncate rounded-md border bg-background px-2 py-0.5 text-xs text-muted-foreground">
-                            {post.idea ? `Idea: ${post.idea}` : `Topic: ${post.topic}`}
+        <article id={`post-${post.id}`} className="qw-post scroll-mt-20 rounded-xl border bg-card" aria-labelledby={`post-title-${post.id}`}>
+            <header className="qw-post-header">
+                <div className="min-w-0 space-y-1.5">
+                    <p className="qw-post-kicker">LinkedIn / Post {post.id}</p>
+                    <h2 id={`post-title-${post.id}`} className="qw-post-title">{post.idea || post.topic || "Untitled post"}</h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <StatusChip status={post.status} />
+                        <span className="qw-post-time">
+                            {post.slot ? <time dateTime={post.slot}>{slotText} · {timeZone}</time> : slotText}
                         </span>
-                    )}
+                    </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -80,14 +85,14 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
                         </Button>
                     )}
                     {editable && (
-                        <div role="group" aria-label="Post view mode" className="inline-flex rounded-lg border bg-background p-0.5">
+                        <div role="group" aria-label="Post view mode" className="inline-flex flex-wrap rounded-md border border-input bg-background p-0.5">
                             <button
                                 type="button"
                                 onClick={() => setMode("edit")}
                                 aria-pressed={mode === "edit"}
                                 className={cn(
-                                    "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                                    mode === "edit" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                                    "inline-flex min-h-11 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                                    mode === "edit" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground",
                                 )}
                             >
                                 <PenLine className="h-3 w-3" aria-hidden /> Edit
@@ -97,8 +102,8 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
                                 onClick={() => setMode("preview")}
                                 aria-pressed={mode === "preview"}
                                 className={cn(
-                                    "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                                    mode === "preview" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                                    "inline-flex min-h-11 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                                    mode === "preview" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground",
                                 )}
                             >
                                 <Eye className="h-3 w-3" aria-hidden /> LinkedIn preview
@@ -108,7 +113,7 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
                 </div>
             </header>
 
-            <div className="space-y-4 p-5">
+            <div className="qw-post-body">
                 {rescheduling && canReschedule && (
                     <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-3">
                         <label htmlFor={`slot-${post.id}`} className="text-xs font-medium text-foreground">
@@ -119,7 +124,7 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
                             type="datetime-local"
                             value={scheduleInput}
                             onChange={(e) => setScheduleInput(e.target.value)}
-                            className="h-9 w-auto bg-background text-xs"
+                            className="min-h-11 w-full min-w-0 max-w-full bg-background text-sm sm:w-auto"
                         />
                         <Button
                             type="button"
@@ -133,20 +138,25 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
                 )}
                 {post.error && <Notice tone="error">{post.error}</Notice>}
 
+                <div className={cn("qw-post-layout", editable && "qw-post-layout-review")}>
+                <div className="min-w-0 space-y-3">
                 {editable && mode === "edit" ? (
-                    <div className="space-y-1.5">
+                    <div className="space-y-2">
+                        <label htmlFor={`copy-${post.id}`} className="qw-post-label">Post text</label>
                         <Textarea
-                            aria-label="Post text"
+                            id={`copy-${post.id}`}
+                            aria-describedby={`copy-hint-${post.id}`}
+                            aria-invalid={tooLong || !!placeholder}
                             rows={Math.min(16, Math.max(6, text.split("\n").length + 1))}
                             value={text}
                             onChange={(e) => setText(e.target.value)}
-                            className="resize-y bg-background text-sm leading-relaxed"
+                            className="qw-post-copy qw-post-input resize-y bg-background"
                         />
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div id={`copy-hint-${post.id}`} className="flex flex-wrap items-center justify-between gap-2 text-xs">
                             {placeholder ? (
                                 <span className="font-medium text-gold">Fill in {placeholder} before approving or posting.</span>
                             ) : (
-                                <span className="text-muted-foreground">Plain text · LinkedIn-safe formatting</span>
+                                <span className="text-muted-foreground">{tooLong ? "Shorten the post to 3,000 characters or fewer." : "Plain text · LinkedIn-safe formatting"}</span>
                             )}
                             <span className={cn("tabular-nums text-muted-foreground", tooLong && "font-semibold text-destructive")}>
                                 {text.length} / {MAX}
@@ -154,17 +164,17 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
                         </div>
                     </div>
                 ) : (
-                    <div className="rounded-xl border bg-background p-4">
+                    <div className="qw-post-preview rounded-xl border bg-background">
                         <div className="mb-3 flex items-center gap-3">
                             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
                                 {authorInitials(authorName)}
                             </div>
                             <div className="min-w-0">
                                 <p className="truncate text-sm font-semibold text-foreground">{authorName}</p>
-                                <p className="text-xs text-muted-foreground">LinkedIn Post · {formatSlot(post.slot, timeZone)}</p>
+                                <p className="text-xs text-muted-foreground">LinkedIn preview{post.published_at ? ` · Published ${formatSlot(post.published_at, timeZone)} · ${timeZone}` : ""}</p>
                             </div>
                         </div>
-                        <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{editable ? text : post.text}</p>
+                        <p className="qw-post-copy whitespace-pre-wrap text-foreground">{editable ? text : post.text}</p>
                         {post.image_url && (
                             <img
                                 src={post.image_url}
@@ -173,11 +183,6 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
                                 className="mt-3 max-h-96 w-full max-w-[460px] rounded-lg border object-cover"
                             />
                         )}
-                        <div className="mt-4 flex items-center gap-6 border-t pt-2.5 text-xs font-medium text-muted-foreground">
-                            <span className="inline-flex items-center gap-1.5"><ThumbsUp className="h-3.5 w-3.5" aria-hidden /> Like</span>
-                            <span className="inline-flex items-center gap-1.5"><MessageSquare className="h-3.5 w-3.5" aria-hidden /> Comment</span>
-                            <span className="inline-flex items-center gap-1.5"><Share2 className="h-3.5 w-3.5" aria-hidden /> Repost</span>
-                        </div>
                     </div>
                 )}
 
@@ -192,51 +197,30 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
                     </div>
                 )}
 
+                </div>
+
                 {editable && (
-                    <div className="space-y-3 rounded-lg border bg-muted/25 p-3">
-                        <div className="flex flex-col gap-2 sm:flex-row">
-                            <Input
-                                aria-label="Feedback for Regenerate"
-                                placeholder="Feedback for Regenerate (e.g. shorter, stronger hook, add concrete story)"
-                                value={feedback}
-                                onChange={(e) => setFeedback(e.target.value)}
-                                className="bg-background"
-                            />
-                            <Button variant="outline" disabled={!!busy} onClick={() => run("regenerate", { feedback })} className="shrink-0">
-                                <RefreshCw className={cn("h-3.5 w-3.5", busy === "regenerate" && "animate-spin")} aria-hidden />
-                                {busy === "regenerate" ? "Writing…" : "Regenerate"}
+                    <aside className="qw-post-review" aria-labelledby={`review-${post.id}`}>
+                        <h3 id={`review-${post.id}`} className="qw-post-label">{approved ? "Approval recorded" : "Review this draft"}</h3>
+                        <p className="text-sm leading-relaxed text-muted-foreground">{reviewCopy}</p>
+                        {approved ? (
+                            <Button disabled={!!busy} onClick={() => run("save")}>
+                                {busy === "save" ? "Saving…" : "Save changes"}
                             </Button>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
-                                {post.status === "approved" ? (
-                                    <Button disabled={!!busy} onClick={() => run("save")}>
-                                        {busy === "save" ? "Saving…" : "Save changes"}
-                                    </Button>
-                                ) : (
-                                    <>
-                                        <Button disabled={!!busy || !!placeholder || tooLong} onClick={() => run("approve")}>
-                                            {busy === "approve" ? "Approving…" : "Approve"}
-                                        </Button>
-                                        <Button variant="outline" disabled={!!busy} onClick={() => run("save")}>
-                                            {busy === "save" ? "Saving…" : "Save edit"}
-                                        </Button>
-                                    </>
-                                )}
-                                <Button variant="outline" disabled={!!busy} onClick={() => run(post.has_image ? "image_remove" : "image")}>
-                                    {post.has_image ? <Trash2 className="h-3.5 w-3.5" aria-hidden /> : <ImagePlus className="h-3.5 w-3.5" aria-hidden />}
-                                    {busy === "image" ? "Drawing…" : post.has_image ? "Remove image" : "Add image"}
+                        ) : (
+                            <div className="flex flex-wrap gap-2">
+                                <Button disabled={!!busy || !!placeholder || tooLong} onClick={() => run("approve")}>
+                                    {busy === "approve" ? "Approving…" : "Approve draft"}
                                 </Button>
-                                {post.has_image && (
-                                    <Button variant="outline" disabled={!!busy} onClick={() => run("image")}>
-                                        <Sparkles className="h-3.5 w-3.5" aria-hidden />
-                                        {busy === "image" ? "Drawing…" : "New image"}
-                                    </Button>
-                                )}
+                                <Button variant="outline" disabled={!!busy} onClick={() => run("save")}>
+                                    {busy === "save" ? "Saving…" : "Save edit"}
+                                </Button>
                             </div>
-
-                            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+                        )}
+                        {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+                        <div className="qw-post-publication">
+                            <p className="qw-post-label">Publish or skip</p>
+                            <div className="flex flex-wrap gap-2">
                                 <ConfirmButton
                                     variant="outline"
                                     disabled={!!busy}
@@ -248,7 +232,8 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
                                     Skip
                                 </ConfirmButton>
                                 <ConfirmButton
-                                    variant="destructive"
+                                    variant="outline"
+                                    confirmVariant="destructive"
                                     disabled={!!busy || !!placeholder || tooLong}
                                     title="Post to LinkedIn now?"
                                     description="It goes live on your profile immediately, with the text as it is in the box."
@@ -260,7 +245,42 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
                                 </ConfirmButton>
                             </div>
                         </div>
-                    </div>
+                    </aside>
+                )}
+                </div>
+
+                {editable && (
+                    <details className="qw-post-tools">
+                        <summary>Draft tools <span className="text-muted-foreground">Rewrite or manage images</span></summary>
+                        <div className="space-y-3 pb-3">
+                            <label htmlFor={`feedback-${post.id}`} className="qw-post-label">Rewrite feedback</label>
+                            <div className="flex flex-col gap-2 sm:flex-row">
+                                <Input
+                                    id={`feedback-${post.id}`}
+                                    placeholder="For example, start with the concrete story"
+                                    value={feedback}
+                                    onChange={(e) => setFeedback(e.target.value)}
+                                    className="min-h-11 bg-background"
+                                />
+                                <Button variant="outline" disabled={!!busy} onClick={() => run("regenerate", { feedback })}>
+                                    <RefreshCw className={cn("h-3.5 w-3.5", busy === "regenerate" && "animate-spin")} aria-hidden />
+                                    {busy === "regenerate" ? "Writing…" : "Regenerate"}
+                                </Button>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                                <Button variant="outline" disabled={!!busy} onClick={() => run(post.has_image ? "image_remove" : "image")}>
+                                    {post.has_image ? <Trash2 className="h-3.5 w-3.5" aria-hidden /> : <ImagePlus className="h-3.5 w-3.5" aria-hidden />}
+                                    {busy === "image" ? "Drawing…" : post.has_image ? "Remove image" : "Add image"}
+                                </Button>
+                                {post.has_image && (
+                                    <Button variant="outline" disabled={!!busy} onClick={() => run("image")}>
+                                        <Sparkles className="h-3.5 w-3.5" aria-hidden />
+                                        {busy === "image" ? "Drawing…" : "New image"}
+                                    </Button>
+                                )}
+                            </div>
+                        </div>
+                    </details>
                 )}
 
                 {post.status === "published" && post.linkedin_url && (
@@ -309,7 +329,7 @@ export default function PostCard({ post, timeZone, authorName = "Your Profile" }
                     </div>
                 )}
 
-                {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+                {!editable && msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
             </div>
         </article>
     )

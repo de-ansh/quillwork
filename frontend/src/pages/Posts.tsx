@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { Link, useLocation } from "react-router-dom"
-import { AlertTriangle, CalendarDays, CheckCircle2, Clock3, Search, Send } from "lucide-react"
+import { CalendarDays, Search } from "lucide-react"
 import IdeaComposer from "@/components/IdeaComposer"
 import NextDraftCard from "@/components/NextDraftCard"
 import PageHeader from "@/components/PageHeader"
@@ -31,7 +31,6 @@ export default function Posts() {
     const reviewPosts = useMemo(() => (todo.data ?? []).filter((p) => p.status !== "approved"), [todo.data])
     const approvedPosts = useMemo(() => (todo.data ?? []).filter((p) => p.status === "approved"), [todo.data])
     const failedCount = useMemo(() => (todo.data ?? []).filter((p) => p.status === "failed").length, [todo.data])
-    const publishedCount = useMemo(() => (history.data ?? []).filter((p) => p.status === "published").length, [history.data])
 
     const hashTab: Tab | null = !hash
         ? null
@@ -58,13 +57,6 @@ export default function Posts() {
         matchesQuery(p, q),
     )
 
-    const metrics = [
-        { label: "Needs review", value: reviewPosts.length, icon: Clock3, tone: "text-info" },
-        { label: "Approved queue", value: approvedPosts.length, icon: CheckCircle2, tone: "text-success" },
-        { label: "Published", value: publishedCount, icon: Send, tone: "text-foreground" },
-        { label: "Needs attention", value: failedCount, icon: AlertTriangle, tone: failedCount > 0 ? "text-destructive" : "text-muted-foreground" },
-    ]
-
     const tabs: { key: Tab; label: string; count: number }[] = [
         { key: "review", label: "Review queue", count: reviewPosts.length },
         { key: "approved", label: "Approved", count: approvedPosts.length },
@@ -72,11 +64,11 @@ export default function Posts() {
     ]
 
     return (
-        <div className="space-y-6">
+        <div className="qw-editorial">
             <PageHeader
-                eyebrow="Editorial Pipeline"
+                eyebrow="Quillwork / Editorial desk"
                 title="Posts"
-                description="Review AI-generated drafts, approve slots for automatic publishing, and manage post history."
+                description="Review LinkedIn drafts, approve upcoming posts, and see what has been published."
                 actions={
                     <Button asChild variant="outline" size="sm">
                         <Link to="/calendar">
@@ -86,44 +78,25 @@ export default function Posts() {
                 }
             />
 
-            <section aria-label="Pipeline summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                {metrics.map(({ label, value, icon: Icon, tone }) => (
-                    <div key={label} className="rounded-xl border bg-card px-4 py-3.5 shadow-subtle">
-                        <div className="flex items-center justify-between">
-                            <span className="text-xs font-medium text-muted-foreground">{label}</span>
-                            <Icon className={cn("h-4 w-4", tone)} aria-hidden />
-                        </div>
-                        <p className="mt-1.5 text-2xl font-semibold tabular-nums tracking-tight text-foreground">{value}</p>
-                    </div>
-                ))}
-            </section>
-
-            <NextDraftCard timeZone={me.timezone} />
-
-            <Panel id="new-idea" title="Quick draft & idea intake" description="Write a draft for your next free slot, queue ideas for upcoming slots, or generate 5 topic-aligned ideas.">
-                <IdeaComposer />
-            </Panel>
-
             <section className="space-y-4" aria-label="Post queue">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div role="tablist" aria-label="Post status filter" className="inline-flex rounded-lg border bg-card p-1 shadow-subtle">
+                    <div role="group" aria-label="Post status filter" className="qw-queue-filters">
                         {tabs.map((t) => (
                             <button
                                 key={t.key}
                                 type="button"
-                                role="tab"
-                                aria-selected={tab === t.key}
+                                aria-pressed={tab === t.key}
                                 onClick={() => setSelected({ hash, tab: t.key })}
                                 className={cn(
-                                    "inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                                    tab === t.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                                    "inline-flex min-h-11 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors",
+                                    tab === t.key ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground",
                                 )}
                             >
                                 <span>{t.label}</span>
                                 <span
                                     className={cn(
                                         "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums",
-                                        tab === t.key ? "bg-primary-foreground/20 text-primary-foreground" : "bg-muted text-foreground",
+                                        tab === t.key ? "bg-card text-accent-foreground" : "bg-muted text-foreground",
                                     )}
                                 >
                                     {t.count}
@@ -133,16 +106,20 @@ export default function Posts() {
                     </div>
 
                     <div className="relative w-full sm:w-64">
-                        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden />
+                        <Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" aria-hidden />
                         <Input
                             aria-label="Filter posts"
                             placeholder="Search drafts, topics, ideas…"
                             value={query}
                             onChange={(e) => setQuery(e.target.value)}
-                            className="h-9 bg-card pl-9 text-xs"
+                            className="min-h-11 bg-card pl-9 text-sm"
                         />
                     </div>
                 </div>
+
+                {tab === "review" && failedCount > 0 && (
+                    <p className="text-sm font-medium text-destructive">{failedCount} {failedCount === 1 ? "post needs" : "posts need"} attention.</p>
+                )}
 
                 {activeQuery.isLoading ? (
                     <div className="rounded-xl border bg-card shadow-subtle">
@@ -166,7 +143,7 @@ export default function Posts() {
                         <p className="mt-1 text-xs text-muted-foreground">
                             {q
                                 ? "Try clearing your search term or switching tabs."
-                                : "New drafts appear automatically ahead of each scheduled slot, or write one above."}
+                                : "New drafts appear automatically ahead of each scheduled slot, or write one under Quick draft & idea intake."}
                         </p>
                     </div>
                 ) : (
@@ -177,6 +154,11 @@ export default function Posts() {
                     </div>
                 )}
             </section>
+
+            <NextDraftCard timeZone={me.timezone} />
+            <Panel id="new-idea" title="Quick draft & idea intake" description="Write a draft for your next free slot, queue ideas for upcoming slots, or generate 5 topic-aligned ideas.">
+                <IdeaComposer />
+            </Panel>
         </div>
     )
 }
