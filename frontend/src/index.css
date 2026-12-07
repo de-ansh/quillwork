@@ -98,3 +98,173 @@
     background: linear-gradient(hsl(222 44% 20%), hsl(220 44% 28%));
   }
 }
+
+/* Signalwork editorial surface; leave the rest of Quillwork on its existing theme. */
+.qw-editorial, .qw-post {
+  --background: 48 22% 95.5%;  /* paper */
+  --foreground: 153 16% 11%;
+  --card: 0 0% 100%;
+  --primary: 5 51% 40%;       /* oxblood */
+  --primary-foreground: 0 0% 100%;
+  --muted: 48 17% 92%;
+  --muted-foreground: 145 7% 34%;
+  --accent: 16 61% 94%;
+  --accent-foreground: 5 55% 33%;
+  --border: 86 9% 85%;
+  --input: 142 5% 43%;
+  --ring: 5 51% 40%;
+  --gold: 36 100% 23%;
+  color: hsl(var(--foreground));
+}
+
+.dark :is(.qw-editorial, .qw-post) {
+  --background: 150 13% 9%;
+  --foreground: 72 19% 95%;
+  --card: 143 13% 12%;
+  --primary: 8 100% 81%;
+  --primary-foreground: 147 13% 9%;
+  --muted: 149 11% 18%;
+  --muted-foreground: 132 7% 73%;
+  --accent: 6 34% 21%;
+  --accent-foreground: 10 100% 90%;
+  --border: 145 10% 25%;
+  --input: 139 7% 58%;
+  --ring: 8 100% 81%;
+  --gold: 37 100% 77%;
+}
+
+.qw-editorial {
+  display: grid;
+  gap: 1.5rem;
+  padding: clamp(.75rem, 2vw, 1.5rem);
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: hsl(var(--background));
+}
+
+.qw-queue-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  align-items: center;
+}
+
+.qw-post :is(button, [role="button"], a.inline-flex, input:not([type="hidden"]), summary),
+.qw-editorial > header :is(button, a) {
+  min-height: 44px;
+}
+
+.qw-post :is(button, summary, a):focus-visible,
+.qw-queue-filters button:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+.qw-queue-filters button[aria-pressed="true"],
+.qw-post button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px hsl(var(--ring));
+}
+
+.qw-post-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  border-bottom: 1px solid hsl(var(--border));
+  padding: clamp(.875rem, 2.2vw, 1.5rem);
+}
+
+.qw-post-kicker, .qw-post-label {
+  font-size: .8125rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.qw-post-kicker {
+  color: hsl(var(--accent-foreground));
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.qw-post-title {
+  font: 600 clamp(1.15rem, 2vw, 1.5rem)/1.25 Georgia, "Times New Roman", serif;
+  overflow-wrap: anywhere;
+}
+
+.qw-post-time {
+  color: hsl(var(--muted-foreground));
+  font: .75rem/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.qw-post-body {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(.875rem, 2.2vw, 1.5rem);
+  container-type: inline-size;
+}
+
+.qw-post-layout {
+  display: grid;
+  gap: 1.25rem;
+  align-items: start;
+  min-width: 0;
+}
+
+@container (min-width: 47rem) {
+  .qw-post-layout-review {
+    grid-template-columns: minmax(0, 2.4fr) minmax(15rem, 1fr);
+  }
+}
+
+.qw-post-copy {
+  font: 1.0625rem/1.65 Georgia, "Times New Roman", serif;
+  overflow-wrap: anywhere;
+}
+
+.qw-post-input {
+  min-height: 13rem;
+  border-radius: 6px;
+  padding: .875rem;
+}
+
+.qw-post-preview {
+  padding: clamp(.875rem, 2vw, 1.5rem);
+}
+
+.qw-post-review {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+  padding: .875rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: hsl(var(--background));
+}
+
+.qw-post-publication {
+  display: grid;
+  gap: .5rem;
+  padding-top: .75rem;
+  border-top: 1px solid hsl(var(--border));
+}
+
+.qw-post-tools {
+  border-block: 1px solid hsl(var(--border));
+  padding-inline: .25rem;
+}
+
+.qw-post-tools summary {
+  cursor: pointer;
+  padding-block: .6875rem;
+  color: hsl(var(--foreground));
+  font-size: .875rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.qw-post-tools summary span {
+  margin-inline-start: .375rem;
+  font-size: .8125rem;
+  font-weight: normal;
+}
